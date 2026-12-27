@@ -21,6 +21,7 @@ from apps.logbooks.urls import logbook_urlpatterns
 from apps.notifications.urls import notification_urlpatterns
 from apps.opportunities.urls import position_urlpatterns
 from apps.placements.urls import placement_urlpatterns
+from apps.reports.urls import report_urlpatterns
 from apps.students.urls import student_urlpatterns
 
 urlpatterns = [
@@ -38,6 +39,7 @@ urlpatterns = [
     path("api/", include(document_urlpatterns)),
     path("api/", include(logbook_urlpatterns)),
     path("api/", include(evaluation_urlpatterns)),
+    path("api/", include(report_urlpatterns)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
