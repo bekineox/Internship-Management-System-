@@ -1,7 +1,7 @@
 # Milestone 5 Report — Advisor Assignment, Logbooks, Attendance, Absence Monitoring and Mid-term Check-ins
 
 Date: 2026-12-28
-Branch: `feat/logbooks-attendance` (Issue [#12](https://github.com/bekineox/Internship-Management-System-/issues/12))
+Branch: `feat/logbooks-attendance` (Issue [#12](https://github.com/bekineox/Internship-Management-System-/issues/12), PR [#13](https://github.com/bekineox/Internship-Management-System-/pull/13))
 Docs-first commit: `3e1a4c7` (`docs/requirements/workflows.md` §4–§8, conflict-register assumptions A-33…A-36)
 
 ## What was implemented
@@ -139,11 +139,11 @@ Working directory: `src/backend`, interpreter `.venv` (Python 3.14.7), test sett
 | Migration drift | `python manage.py makemigrations --check --dry-run --settings=config.settings.test` | `No changes detected` |
 | Migration apply | `python manage.py migrate --settings=config.settings.test` | Fresh database applied all migrations including `placements.0002_advisorassignment`, `logbooks.0001_initial`, `logbooks.0002_attendance_attendance_hours_absence`, `evaluations.0001_initial` cleanly |
 | OpenAPI schema | `python manage.py spectacular --validate --settings=config.settings.test --file ...` | exit 0, no warnings, 0 errors |
-| Frontend | unchanged in this milestone; CI `Frontend` job must remain green | pending PR CI |
+| Frontend | unchanged in this milestone; CI `Frontend` job passed | — |
 
-### CI verification on PostgreSQL 16 (GitHub Actions)
+### CI verification on PostgreSQL 16 (GitHub Actions, PR #13)
 
-Pending push and PR CI run; this section is updated after GitHub Actions completes.
+Workflow run `52175802577` on head `7af2c58` (docs-first, implementation/tests and docs commits): `Backend` **success** (PostgreSQL 16 service via `TEST_DATABASE_URL`, Ruff, Django check, OpenAPI validation, full pytest suite with coverage), `Frontend` **success**, `Docker` **success**. The later report-verification commit is documentation-only and re-runs CI on the PR.
 
 Test breakdown: **202 total = 174 previous + 28 new** tests:
 
@@ -167,7 +167,7 @@ Key behaviours proven by tests:
 - Local tests ran on SQLite because the local PostgreSQL password is unknown; the GitHub Actions `Backend` job runs the same suite against PostgreSQL 16 via `TEST_DATABASE_URL`, which verifies the PostgreSQL-specific CHECK constraints, partial unique indexes, `select_for_update(of=("self",))` locking and migrations.
 - Docker CLI is not installed on this machine; the production image build is verified by the CI `Docker` job.
 - The React frontend is unchanged in this milestone (backend-only milestone); advisor/logbook/attendance/mid-term screens are scheduled for Milestone 8.
-- `main` is protected and requires at least one approving review from another group member before merge, so peer approval and merge are pending at the time of writing. The GitHub Project Board item for Issue #12 must be moved manually (the available token lacks `project` scope).
+- The branch is pushed as PR #13; `main` is protected and requires at least one approving review from another group member before merge, so peer approval and merge are pending at the time of writing. The GitHub Project Board item for Issue #12 must be moved manually (the available token lacks `project` scope).
 
 ## Remaining issues / follow-ups
 
