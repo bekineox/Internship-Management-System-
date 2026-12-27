@@ -1,0 +1,194 @@
+# System Architecture — AMU Internship Management System
+
+> Status: **Milestone 1 baseline**. This document records the confirmed stack and architectural decisions. It will be extended in later milestones as each module is implemented.
+
+## 1. Confirmed technology stack
+
+| Layer | Technology | Notes |
+|---|---|---|
+| Presentation | React (JavaScript, ES6+), Vite, React Router, Axios, Bootstrap 5 + CSS design tokens | **No TypeScript, no `.ts`/`.tsx` files.** React Context API holds authentication state. |
+| Application | Python, Django 5.2 LTS, Django REST Framework | Session authentication (no JWT, no access/refresh tokens). |
+| Auth | Django server-side sessions, HttpOnly session cookie, CSRF protection, Argon2 password hashing | No credentials or tokens in `localStorage`. |
+| Data | PostgreSQL 16+, Django ORM, Django migrations | 3NF relational design. |
+| Documents | ReportLab (PDF generation), private media storage, authenticated downloads | Official letters, certificates, and uploaded documents. |
+| Infrastructure | Docker, Docker Compose, Git, GitHub, GitHub Actions | Production image serves the built React app through Django/WhiteNoise. |
+| API docs | OpenAPI 3 via `drf-spectacular` + Swagger UI | `/api/schema/`, `/api/docs/`. |
+| Testing | pytest, pytest-django, DRF APIClient, Vitest, React Testing Library | Backend tests run against PostgreSQL in CI. |
+
+Source documents:
+
+- `Project Proposal AMU Internship Management System.pdf` (dated Dec 24, 2026)
+- `Internship_Management_System_Research_and_Requirements.docx` (FR-01…FR-20, NFR-01…NFR-08, RBAC matrix, edge cases)
+
+## 2. Architectural style
+
+**Modular monolith, three-tier architecture.** No microservices.
+
+```
+React SPA  ──HTTPS/JSON──▶  Django REST API  ──Django ORM──▶  PostgreSQL
+(presentation)              (application)                    (data)
+```
+
+### Backend request flow
+
+```
+URL Router → View / Controller → Serializer → Permission Layer → Service Layer → Django ORM → PostgreSQL
+                                                      │
+                                                      └── Selectors for complex read queries
+```
+
+Rules:
+
+- **Views are thin.** They validate input through serializers, call a service, and return the result.
+- **Services own every workflow transition and multi-record write.** They run inside `transaction.atomic()` and are the only place business state changes. `PATCH /status/` endpoints do not exist.
+- **Selectors own complex reads and role scoping.** Every list/detail queryset is filtered by the requesting user's role and relationship before it reaches a view.
+- **Permissions are enforced on the backend.** Role checks live in DRF permission classes; object-level checks (department, ownership, active advisor assignment, company membership) are repeated inside services so a workflow cannot be triggered by an unauthorized caller even if a route is misconfigured.
+- **Validators** hold reusable field/file validation (uploads, dates, cross-field rules).
+- **Audit** is written inside the same database transaction as the action it records.
+
+### Django applications
+
+| App | Responsibility | Primary requirements |
+|---|---|---|
+| `accounts` | Custom `User`, role profiles, authentication, password change, user management | FR-01, FR-02, FR-03 |
+| `departments` | Departments and academic programs | FR-03, department scoping |
+| `students` | Student profile and eligibility verification | Eligibility workflow, edge cases |
+| `companies` | Host organization master data | FR-04 |
+| `opportunities` | Internship positions and slot availability | FR-05, FR-06, rule 3 |
+| `applications` | Applications, coordinator decisions, acceptance letters | FR-07, FR-08, FR-10 |
+| `placements` | Placement verification, cancellation, advisor assignment history, company-change appeals | FR-10, placement rules 4–8 |
+| `logbooks` | Log entries, feedback, attendance, absence monitoring | FR-11, FR-12, FR-13, FR-15 |
+| `evaluations` | Mid-term evaluations, supervisor evaluation form and criteria | FR-13, FR-14, FR-16 |
+| `documents` | Protected file storage, request letters, certificates, downloads | FR-09, FR-10, FR-17, FR-20, NFR-08 |
+| `reports` | Final internship report submissions and late flags | FR-17 |
+| `defenses` | Defense scheduling and outcome records | FR-18 |
+| `grading` | Provisional and final grades, certificate issuance trigger | FR-19, FR-20 |
+| `notifications` | In-app notifications | FR-13, FR-15, missing-evaluation alerts |
+| `audit` | Immutable audit trail and CSV export | NFR-06 |
+| `common` | Shared utilities: Ethiopian/Gregorian dates, pagination, exception handling, base models | Rule 15, 16, NFR-07 |
+
+Each app only creates files it needs (`models.py`, `serializers.py`, `views.py`, `urls.py`, `permissions.py`, `services.py`, `selectors.py`, `validators.py`, `tests/`). Empty placeholder layers are not created.
+
+### React organization
+
+```
+src/frontend/src/
+  app/          # App root, router, providers
+  assets/
+  components/   # Reusable UI primitives (buttons, alerts, empty states, pagination)
+  layouts/      # Role-aware application shells
+  features/     # auth, opportunities, applications, placements, logbooks, ...
+  services/     # Axios instance, CSRF handling, API modules
+  hooks/        # Shared hooks (useAuth, useApi, ...)
+  utils/        # Formatting, date helpers
+  styles/       # Design tokens and global styles
+```
+
+Frontend route guards improve UX only; they are never treated as a security boundary.
+
+## 3. Authentication and session design
+
+- `POST /api/auth/login/` authenticates with Django's session framework and rotates the session key. The response body contains the user profile and `must_change_password`; no token is returned or stored.
+- **First-login password change (FR-01):** accounts are created with `must_change_password=True`. A middleware/permission blocks every API endpoint except `me`, `change-password`, `logout`, `csrf`, and health until the user sets a new password.
+- **CSRF:** `GET /api/auth/csrf/` sets the `csrftoken` cookie. Axios sends it back in `X-CSRFToken`. The CSRF cookie is intentionally readable by JavaScript (standard double-submit pattern); the session cookie is `HttpOnly`.
+- **Cookies:** `SESSION_COOKIE_HTTPONLY=True`, `SameSite=Lax`, `Secure=True` in production. Development uses a Vite proxy (`/api` → Django) so the browser sees a same-origin request; CORS is still configured from environment variables for separated origins.
+- **Production proxy:** `SECURE_PROXY_SSL_HEADER` supports Render/Heroku-style TLS termination; `SECURE_SSL_REDIRECT`, HSTS, and secure cookies are enabled.
+- **Rate limiting:** login attempts are throttled per IP and per username with a cache-backed throttle (configurable); a shared cache (Redis/Memcached) is recommended in production.
+- **Passwords:** Argon2 is the primary hasher. Django password validators remain enabled. `change-password` requires the current password and updates the session hash so the user stays signed in.
+
+## 4. Role and object-scoping model
+
+Exactly five primary roles on `User.role`: `STUDENT`, `COORDINATOR`, `UIL_ADMIN`, `ADVISOR`, `SUPERVISOR`. One user has one role; profile tables carry the role-specific relations.
+
+| Capability | Student | Coordinator | UIL Admin | Advisor | Supervisor |
+|---|---|---|---|---|---|
+| Own profile | RW | RW | RW | RW | RW |
+| Create accounts | — | Students & advisors in own department | All roles (students, coordinators, advisors, supervisors, UIL admins) | — | — |
+| Companies / positions | Read active (`View / Search`) | Read | Full CRUD | Read | Own company only |
+| Applications | Own: submit, withdraw pending, upload acceptance letter | Department: review, approve, reject, request letter, verify acceptance | All: view, endorse placements | Own assigned placements: view | — |
+| Placements | Own: view | Department: verify, cancel, assign/reassign advisor, change-request approval | All: view, endorse; company change UIL approval | Assigned (active or historical on own placements): view, monitor | Company placements: view intern info |
+| Logbooks / attendance | Own: create/edit until internship end, record attendance | Department: view, classify absences | All: view | Assigned: view, comment, classify absences | Company placements: read-only log summary |
+| Mid-term evaluation | View own | View department | View all | Create for assigned placements | — |
+| Supervisor evaluation | View own (submitted only) | View department (submitted only) | View all (submitted only) | View assigned (submitted only) | Create/save draft/submit for own company interns |
+| Final report | Own: upload | Department: view, set deadline | View all | Assigned: view | — |
+| Defense / grades | View own | Schedule defense, record outcome, finalize grade | View reports | Enter proposed grade / provisional grade for assigned | — |
+| Certificates | Own | Generate/issue | View/generate | View assigned | — |
+| Notifications | Own | Own | Own | Own | Own |
+| Audit log | — | — | View + export | — | — |
+
+Where the requirements document and the proposal differ, the resolution is recorded in `docs/requirements/conflict-register.md`.
+
+## 5. Workflow and state machines (summary)
+
+All state changes go through service functions. Full transition tables, guards and side effects are in `docs/requirements/workflows.md` (added with Milestone 4 before those services are coded).
+
+- **Application:** `PENDING → APPROVED | REJECTED`; `PENDING → CANCELLED` (student withdraw); `APPROVED → CANCELLED` (coordinator releases reservation); `APPROVED → PLACED` (acceptance verified); `PLACED → CANCELLED` only when the linked placement is cancelled.
+- **Placement:** `OFFICIAL → COMPLETED`; `OFFICIAL → CANCELLED`. A placement record is created only when the coordinator verifies the company acceptance letter.
+- **Advisor assignment:** active row on `AdvisorAssignment`; reassignment closes the current row (`is_active=False`, `ended_at`) and inserts a new one. Historical rows are never deleted.
+- **Attendance failure flag:** recomputed from the count of `ABSENT_UNEXCUSED` days on every attendance write (threshold configurable, default 10 per source documents); crossing the threshold notifies coordinator + advisor and sets the flag, dropping below clears it and is audited.
+- **Final grade:** `PROVISIONAL | PROPOSED | FINALIZED`. Provisional is allowed when the supervisor evaluation is missing; a final grade requires submitted supervisor evaluation, submitted final report, and a recorded defense outcome. Advisor proposes, coordinator finalizes. Finalized grades trigger certificate generation.
+
+## 6. Documents and PDF generation
+
+- Uploaded files are stored under a **private media root** that is never exposed as a static URL. Downloads go through `GET /api/documents/{id}/download/`, which authenticates the user, checks object-level access, and streams the file with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+- Upload validation: allowed extensions (`pdf`, `jpg`, `jpeg`, `png`), MIME allow-list, magic-byte signature check, size limit (default 5 MB, environment-configurable), randomized stored filename (UUID + safe extension), SHA-256 checksum recorded.
+- Every generated document is stored as a `Document` row with `is_generated=True`, the generating actor, and an audit entry.
+- **PDFs (ReportLab):** internship request letter, completion certificate/notice. Dates on official documents show **both Ethiopian and Gregorian** formats (rule 16); the database stores Gregorian dates only.
+- **Letterhead caveat:** no official AMU letterhead, seal, logo, or template was supplied in the source documents. Generated PDFs use a clearly labelled text header ("Arba Minch University — Faculty of Computing and Software Engineering") and are marked as placeholder templates pending validation with the UIL office. No official wording, reference-number format, or signature block is invented as policy.
+
+## 7. Ethiopian calendar handling
+
+- All `DateField`/`DateTimeField` values are Gregorian. Timezone is `Africa/Addis_Ababa` (UTC+3, no DST); timestamps are stored in UTC by PostgreSQL/Django and rendered in local time.
+- `common/ethiopian_date.py` converts Gregorian dates to the Ethiopian calendar (Amete Mihret) and formats dual dates for official documents. The conversion is tested against known reference pairs in unit tests.
+- Academic year fields on student/position records use an explicit labelled convention and are documented in the data dictionary; they are not silently converted.
+
+## 8. API conventions
+
+- Base path `/api/`. JSON only (except multipart uploads and CSV/PDF downloads).
+- Authentication: session cookie + CSRF header. Errors use DRF's standard error shape; validation errors use field-keyed dictionaries.
+- Pagination: page-number pagination, default 20, max 100. List endpoints support role-scoped filtering and search.
+- Naming: plural nouns (`/api/placements/`), action endpoints as verbs (`POST /api/applications/{id}/approve/`).
+- HTTP status usage: `200/201` success, `204` no content, `400` validation/business-rule violation, `401` unauthenticated, `403` permission denied, `404` out of scope or missing, `409` state conflict where appropriate.
+- OpenAPI schema is generated from DRF serializers/views via `drf-spectacular`.
+
+## 9. Repository structure
+
+```
+project-root/
+├── .github/workflows/ci.yml
+├── docs/
+│   ├── architecture.md
+│   ├── roadmap.md
+│   ├── requirements/
+│   └── database/
+├── src/
+│   ├── backend/
+│   └── frontend/
+├── tests/                  # system / end-to-end tests (added from Milestone 8–9)
+├── .env.example
+├── .gitignore
+├── Dockerfile
+├── docker-compose.yml
+└── README.md
+```
+
+The two original source documents remain in the repository root unchanged; they are referenced by the docs.
+
+## 10. Environment configuration
+
+- All secrets and environment-specific settings come from environment variables; `.env` is git-ignored and `.env.example` documents required names with placeholder values.
+- `DJANGO_SETTINGS_MODULE`: `config.settings.dev`, `config.settings.prod`, `config.settings.test`.
+- `DATABASE_URL` (PostgreSQL): `postgres://USER:PASSWORD@HOST:PORT/DBNAME`.
+- Production refuses to start with a missing/placeholder `DJANGO_SECRET_KEY`, `DEBUG=True`, or wildcard `ALLOWED_HOSTS`.
+
+## 11. Deployment topology
+
+- **Development:** `docker compose up` starts PostgreSQL, Django (`runserver`, with source bind mount), and Vite dev server. Vite proxies `/api` to Django.
+- **Production image:** multi-stage Docker build compiles the React app with Node, then builds a Python image running Gunicorn as a non-root user. Django serves the API, admin, and built SPA via WhiteNoise; a catch-all view returns `index.html` for client-side routes outside `/api/`, `/django-admin/`, and `/static/`. The entrypoint runs migrations and `collectstatic` before starting Gunicorn.
+- **Staging/demo:** intended for Render (per proposal) with a managed PostgreSQL instance; staging deployment steps are finalized in Milestone 10.
+
+## 12. Backup and restoration (NFR-08)
+
+- Daily logical backups with `pg_dump --format=custom`; weekly test restore into a scratch database.
+- Media backup: copied private media volume/directory on the same schedule.
+- Documented commands are added in Milestone 10 README section; backups must be stored encrypted and access-controlled.

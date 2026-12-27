@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    # Baseline documentation-only commits (the initial main commit) skip CI; code
+    # merged into main is always verified.
+    branches: [main]
+    paths:
+      - "src/**"
+      - "Dockerfile"
+      - "docker/**"
+      - "docker-compose.yml"
+      - ".github/workflows/**"
+  # Run on every PR, including stacked PRs whose base is another feature branch.
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: ims_test
+          POSTGRES_USER: ims_test
+          POSTGRES_PASSWORD: ims_test_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ims_test -d ims_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      TEST_DATABASE_URL: postgres://ims_test:ims_test_ci_password@localhost:5432/ims_test
+      DJANGO_SECRET_KEY: ci-only-not-a-real-secret
+      DJANGO_DEBUG: "false"
+
+    defaults:
+      run:
+        working-directory: src/backend
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: src/backend/requirements/*.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements/development.txt
+
+      - name: Lint Python with Ruff
+        run: ruff check .
+
+      - name: Django system check
+        run: python manage.py check --settings=config.settings.test
+
+      - name: Validate OpenAPI schema
+        run: python manage.py spectacular --validate --settings=config.settings.test --file schema.yaml
+
+      - name: Run backend tests
+        run: pytest --cov=apps --cov-report=term-missing
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: src/frontend
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        run: npm test
+
+      - name: Build React application
+        run: npm run build
+
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: amu-ims:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

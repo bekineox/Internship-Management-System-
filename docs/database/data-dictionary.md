@@ -1,0 +1,390 @@
+# Data Dictionary — AMU Internship Management System
+
+> Logical schema for Milestone 1. Physical table/column names follow Django conventions: `<app>_<model>` and snake_case columns. Every table includes `id BIGSERIAL PRIMARY KEY` unless noted, and `created_at`/`updated_at TIMESTAMPTZ` where listed. All timestamps are stored in UTC (Gregorian) and displayed in `Africa/Addis_Ababa`. Enumerations are stored as `VARCHAR` with `CHECK` constraints.
+
+## 1. `accounts`
+
+### `accounts_user` (custom user model, created in Milestone 2 before first migrate)
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| username | VARCHAR(150) | no | UNIQUE; login identifier (e.g., university email) |
+| email | VARCHAR(254) | no | UNIQUE |
+| full_name | VARCHAR(150) | no | Display name and name printed on documents |
+| password | VARCHAR(128) | no | Argon2 hash (Django `AbstractBaseUser`) |
+| role | VARCHAR(20) | no | `STUDENT`, `COORDINATOR`, `UIL_ADMIN`, `ADVISOR`, `SUPERVISOR`; indexed |
+| is_active | BOOLEAN | no | Default TRUE; deactivation instead of deletion |
+| is_staff / is_superuser | BOOLEAN | no | Django admin access only; not used for API RBAC |
+| must_change_password | BOOLEAN | no | Default TRUE for admin-created accounts (FR-01) |
+| date_joined | TIMESTAMPTZ | no | Set at creation |
+| last_login | TIMESTAMPTZ | yes | Updated by Django login |
+
+### `accounts_student`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| user_id | BIGINT | no | UNIQUE FK → `accounts_user` (PROTECT) |
+| program_id | BIGINT | no | FK → `departments_academicprogram` (PROTECT); department derived via program |
+| student_number | VARCHAR(50) | no | UNIQUE natural student identifier (A-12) |
+| academic_year | VARCHAR(20) | no | Free text, e.g., "2019 E.C." |
+| eligibility_status | VARCHAR(10) | no | `PENDING` (default), `ELIGIBLE`, `INELIGIBLE` |
+| eligibility_note | TEXT | no | Default empty |
+| eligibility_verified_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| eligibility_verified_at | TIMESTAMPTZ | yes | |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+### `accounts_coordinator`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| user_id | BIGINT | no | UNIQUE FK → `accounts_user` (PROTECT) |
+| department_id | BIGINT | no | FK → `departments_department` (PROTECT), indexed |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+### `accounts_advisor`
+Same structure as coordinator (`user_id` unique, `department_id` FK PROTECT, timestamps).
+
+### `accounts_supervisor`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| user_id | BIGINT | no | UNIQUE FK → `accounts_user` (PROTECT) |
+| company_id | BIGINT | no | FK → `companies_company` (PROTECT), indexed |
+| job_title | VARCHAR(100) | no | Default empty |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 2. `departments`
+
+### `departments_department`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| name | VARCHAR(150) | no | UNIQUE |
+| code | VARCHAR(20) | no | UNIQUE (e.g., `SE`, `CS`) |
+| description | TEXT | no | Default empty |
+| is_active | BOOLEAN | no | Default TRUE |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+### `departments_academicprogram`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| department_id | BIGINT | no | FK → `departments_department` (PROTECT) |
+| name | VARCHAR(150) | no | UNIQUE together with `department_id` |
+| code | VARCHAR(20) | no | UNIQUE |
+| is_active | BOOLEAN | no | Default TRUE |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 3. `companies`
+
+### `companies_company`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| name | VARCHAR(200) | no | UNIQUE on `Lower(name)` |
+| industry | VARCHAR(100) | no | Indexed with `is_active` |
+| location | VARCHAR(255) | no | Indexed with `is_active` |
+| contact_person | VARCHAR(150) | no | |
+| contact_email | VARCHAR(254) | no | Validated email |
+| contact_phone | VARCHAR(30) | no | |
+| organization_type | VARCHAR(20) | no | `PRIVATE`, `GOVERNMENT`, `NGO`, `OTHER` (matches examples in source document) |
+| is_active | BOOLEAN | no | Default TRUE; deactivation = retire |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 4. `opportunities`
+
+### `opportunities_position`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| company_id | BIGINT | no | FK → `companies_company` (PROTECT), indexed |
+| title | VARCHAR(200) | no | |
+| description | TEXT | no | |
+| requirements | TEXT | no | Prerequisites text |
+| duration_weeks | SMALLINT | no | CHECK > 0 |
+| year | SMALLINT | no | Ethiopian Calendar academic year label (A-15), e.g., 2019 |
+| semester | SMALLINT | no | CHECK IN (1, 2) |
+| slots | SMALLINT | no | Default 1; CHECK ≥ 1 |
+| status | VARCHAR(10) | no | `ACTIVE` (default), `RETIRED`; only ACTIVE visible to students |
+| created_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+Derived (not stored): `reserved_slots` = count of applications with status `APPROVED` or `PLACED`; `available_slots = slots − reserved_slots`.
+
+## 5. `applications`
+
+### `applications_application`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| student_id | BIGINT | no | FK → `accounts_student` (PROTECT) |
+| position_id | BIGINT | no | FK → `opportunities_position` (PROTECT) |
+| status | VARCHAR(10) | no | `PENDING` (default), `APPROVED`, `REJECTED`, `PLACED`, `CANCELLED` |
+| applied_at | TIMESTAMPTZ | no | Auto-set |
+| reviewed_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| reviewed_at | TIMESTAMPTZ | yes | |
+| decision_note | TEXT | no | Default empty; reason for rejection/cancellation |
+| updated_at | TIMESTAMPTZ | no | |
+
+Partial unique indexes: `(student_id, position_id)` WHERE `status IN ('PENDING','APPROVED')`; `(student_id)` WHERE `status IN ('APPROVED','PLACED')`.
+Uploaded acceptance letters are `Document` rows with `document_type='ACCEPTANCE_LETTER'` and `application_id` set (the latest non-superseded row is the current letter).
+
+## 6. `placements`
+
+### `placements_placement`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| application_id | BIGINT | no | UNIQUE FK → `applications_application` (PROTECT) |
+| start_date | DATE | no | Gregorian |
+| end_date | DATE | no | Gregorian; CHECK `end_date > start_date` |
+| status | VARCHAR(12) | no | `OFFICIAL`, `COMPLETED`, `CANCELLED` |
+| report_deadline | DATE | yes | CHECK null OR `report_deadline >= start_date` |
+| absence_failure_triggered | BOOLEAN | no | Default FALSE; recomputed on attendance writes |
+| verified_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| verified_at | TIMESTAMPTZ | yes | |
+| uil_endorsed_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| uil_endorsed_at | TIMESTAMPTZ | yes | |
+| cancelled_at | TIMESTAMPTZ | yes | |
+| cancellation_reason | TEXT | no | Default empty; required by service when cancelling |
+| completed_at | TIMESTAMPTZ | yes | Set when final grade is finalized |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+Derived read-only: `student` = `application.student`; `company` = `application.position.company`; `position` = `application.position`.
+
+### `placements_advisorassignment`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
+| advisor_id | BIGINT | no | FK → `accounts_advisor` (PROTECT) |
+| assigned_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| assigned_at | TIMESTAMPTZ | no | Auto-set |
+| ended_at | TIMESTAMPTZ | yes | Set on reassignment |
+| is_active | BOOLEAN | no | Default TRUE; partial unique on `placement_id` WHERE `is_active` |
+| change_reason | TEXT | no | Default empty; reason for assignment/end |
+
+### `placements_placementchangerequest`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
+| requested_position_id | BIGINT | no | FK → `opportunities_position` (PROTECT) |
+| reason | TEXT | no | Student's written justification |
+| status | VARCHAR(12) | no | `PENDING`, `AWAITING_UIL`, `APPROVED`, `REJECTED`, `WITHDRAWN`; partial unique open request per placement |
+| coordinator_decision | VARCHAR(10) | no | `PENDING`, `APPROVED`, `REJECTED` |
+| coordinator_decided_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| coordinator_decided_at | TIMESTAMPTZ | yes | |
+| coordinator_note | TEXT | no | Default empty |
+| uil_decision | VARCHAR(10) | no | `PENDING`, `APPROVED`, `REJECTED` |
+| uil_decided_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| uil_decided_at | TIMESTAMPTZ | yes | |
+| uil_note | TEXT | no | Default empty |
+| resulting_placement_id | BIGINT | yes | FK → `placements_placement` (SET_NULL); new placement created on approval |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 7. `logbooks`
+
+### `logbooks_logentry`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
+| entry_type | VARCHAR(10) | no | `DAILY` (default), `WEEKLY` |
+| entry_date | DATE | no | Gregorian; must fall within placement dates (service) |
+| hours_worked | NUMERIC(5,1) | no | CHECK > 0; daily ≤ 24, weekly ≤ 168 (service) |
+| activities | TEXT | no | Tasks/activities |
+| issues | TEXT | no | Default empty; issues/learning notes |
+| created_at / updated_at | TIMESTAMPTZ | no | Index (placement_id, entry_date) |
+
+### `logbooks_logentryfeedback`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| log_entry_id | BIGINT | no | FK → `logbooks_logentry` (PROTECT) |
+| author_id | BIGINT | no | FK → `accounts_advisor` (PROTECT) — must be currently assigned at write time |
+| comment | TEXT | no | Non-empty |
+| created_at | TIMESTAMPTZ | no | |
+
+### `logbooks_attendance`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
+| attendance_date | DATE | no | UNIQUE together with `placement_id` |
+| status | VARCHAR(16) | no | `PRESENT`, `ABSENT_EXCUSED`, `ABSENT_UNEXCUSED` (default for new absence) |
+| hours_worked | NUMERIC(4,1) | yes | Required (> 0, ≤ 24) when `PRESENT`, else NULL (service) |
+| remarks | TEXT | no | Default empty; reason for absence |
+| recorded_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| classified_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL); set when absence status is changed |
+| classified_at | TIMESTAMPTZ | yes | |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 8. `evaluations`
+
+### `evaluations_evaluationcriterion`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| code | VARCHAR(50) | no | UNIQUE |
+| name | VARCHAR(150) | no | |
+| description | TEXT | no | Default empty |
+| max_score | NUMERIC(5,2) | no | CHECK > 0 |
+| display_order | SMALLINT | no | Default 0 |
+| is_active | BOOLEAN | no | Default TRUE; deactivation only after use (scores PROTECT) |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+Criteria are **master data, not official policy**. Demo seed data is labelled as placeholder pending validation (A-02).
+
+### `evaluations_midtermevaluation`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
+| advisor_id | BIGINT | no | FK → `accounts_advisor` (PROTECT); must be active assignment at write |
+| evaluation_date | DATE | no | Gregorian |
+| comments | TEXT | no | Non-empty |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+### `evaluations_supervisorevaluation`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT) |
+| supervisor_id | BIGINT | no | FK → `accounts_supervisor` (PROTECT); creator/owner of the form |
+| status | VARCHAR(10) | no | `DRAFT`, `SUBMITTED` |
+| evaluation_date | DATE | yes | Required at submit |
+| comments | TEXT | no | Default empty |
+| submitted_at | TIMESTAMPTZ | yes | Set once on submit; edits locked afterwards |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+### `evaluations_evaluationscore`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| evaluation_id | BIGINT | no | FK → `evaluations_supervisorevaluation` (PROTECT) |
+| criterion_id | BIGINT | no | FK → `evaluations_evaluationcriterion` (PROTECT) |
+| score | NUMERIC(5,2) | no | Service checks `0 ≤ score ≤ criterion.max_score`; UNIQUE `(evaluation_id, criterion_id)` |
+
+## 9. `reports`
+
+### `reports_finalreport`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT) |
+| document_id | BIGINT | no | FK → `documents_document` (PROTECT); current submission |
+| submitted_at | TIMESTAMPTZ | no | Auto-set on upload |
+| is_late | BOOLEAN | no | Default FALSE; `submitted_at` local date > `placement.report_deadline` |
+| late_acknowledged_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| late_acknowledged_at | TIMESTAMPTZ | yes | Required before final grading when `is_late` |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+Earlier report PDFs remain in `documents_document` with `superseded_at` set.
+
+## 10. `defenses`
+
+### `defenses_defense`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
+| scheduled_at | TIMESTAMPTZ | no | Stored UTC; displayed `Africa/Addis_Ababa` |
+| venue | VARCHAR(200) | no | Room or meeting location/link |
+| status | VARCHAR(10) | no | `SCHEDULED`, `COMPLETED`, `CANCELLED`; partial unique `placement_id` WHERE `status='SCHEDULED'` |
+| outcome | VARCHAR(10) | yes | `PASSED`, `FAILED`; required when status COMPLETED (A-07) |
+| notes | TEXT | no | Default empty; committee/outcome notes |
+| scheduled_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 11. `documents`
+
+### `documents_document`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| document_type | VARCHAR(24) | no | `REQUEST_LETTER`, `ACCEPTANCE_LETTER`, `APPEAL_DOCUMENT`, `FINAL_REPORT`, `COMPLETION_CERTIFICATE`, `OTHER` |
+| application_id | BIGINT | yes | FK → `applications_application` (PROTECT) |
+| placement_id | BIGINT | yes | FK → `placements_placement` (PROTECT) |
+| change_request_id | BIGINT | yes | FK → `placements_placementchangerequest` (PROTECT) |
+| original_filename | VARCHAR(255) | no | Sanitized basename for display |
+| file | VARCHAR(255) | no | Random relative path under private media root (never exposed as static URL) |
+| content_type | VARCHAR(100) | no | Validated MIME type |
+| size_bytes | BIGINT | no | Validated against limit |
+| sha256 | CHAR(64) | no | Integrity checksum of stored bytes |
+| is_generated | BOOLEAN | no | TRUE for system-generated PDFs |
+| is_late | BOOLEAN | no | TRUE when submitted after governing deadline |
+| uploaded_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| superseded_at | TIMESTAMPTZ | yes | Set when a newer version replaces this file for the same role |
+| superseded_by_id | BIGINT | yes | Self FK → `documents_document` (SET_NULL) |
+| created_at | TIMESTAMPTZ | no | |
+
+CHECK: type-appropriate owner (service-validated): acceptance letter requires `application_id`; appeal requires `change_request_id`; final report and certificate require `placement_id`.
+
+### `documents_completioncertificate`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT) |
+| document_id | BIGINT | no | FK → `documents_document` (PROTECT); latest generated PDF |
+| certificate_number | VARCHAR(50) | no | UNIQUE; format `AMU-IMS-CERT-<YYYY>-<sequential>` (implementation detail, not official numbering) (A-14) |
+| issued_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| issued_at | TIMESTAMPTZ | no | Generated when grade finalized |
+| created_at / updated_at | TIMESTAMPTZ | no | |
+
+## 12. `grading`
+
+### `grading_finalgrade`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| placement_id | BIGINT | no | PK, FK → `placements_placement` (PROTECT) — 1:1 |
+| status | VARCHAR(12) | no | `PROVISIONAL`, `PROPOSED`, `FINALIZED` |
+| letter_grade | VARCHAR(5) | no | Non-empty; not mapped to numbers by the system (A-03); must be `F` when absence failure active |
+| numeric_score | NUMERIC(5,2) | yes | CHECK `0 ≤ numeric_score ≤ 100` if present |
+| provisional_reason | TEXT | no | Default empty; required for `PROVISIONAL` |
+| remarks | TEXT | no | Default empty |
+| entered_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| entered_at | TIMESTAMPTZ | no | |
+| finalized_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
+| finalized_at | TIMESTAMPTZ | yes | |
+| updated_at | TIMESTAMPTZ | no | |
+
+## 13. `notifications`
+
+### `notifications_notification`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| recipient_id | BIGINT | no | FK → `accounts_user` (PROTECT) |
+| category | VARCHAR(40) | no | e.g., `APPLICATION`, `PLACEMENT`, `LOGBOOK`, `ATTENDANCE`, `EVALUATION`, `REPORT`, `DEFENSE`, `GRADE`, `CERTIFICATE`, `ACCOUNT` |
+| title | VARCHAR(200) | no | |
+| message | TEXT | no | |
+| link | VARCHAR(255) | no | Default empty; frontend route hint |
+| dedupe_key | VARCHAR(120) | yes | Partial unique `(recipient_id, dedupe_key)` WHERE NOT NULL |
+| is_read | BOOLEAN | no | Default FALSE |
+| read_at | TIMESTAMPTZ | yes | |
+| created_at | TIMESTAMPTZ | no | Index `(recipient_id, is_read, created_at)` |
+
+## 14. `audit`
+
+### `audit_auditlog`
+| Column | Type | Null | Constraints / Notes |
+|---|---|---|---|
+| id | BIGSERIAL | no | PK |
+| actor_id | BIGINT | yes | FK → `accounts_user` (SET_NULL); NULL for system actions |
+| actor_role | VARCHAR(20) | no | Role snapshot at action time |
+| action | VARCHAR(80) | no | Dotted verb, e.g., `application.approved`, `auth.login` |
+| entity_type | VARCHAR(80) | no | Model label, e.g., `applications.Application` |
+| entity_id | VARCHAR(64) | no | Primary key as text (supports varied keys) |
+| summary | TEXT | no | Human-readable description |
+| metadata | JSONB | no | Default `{}`; before/after values, reasons, extra context |
+| ip_address | INET | yes | Client IP when available |
+| user_agent | VARCHAR(255) | no | Default empty |
+| created_at | TIMESTAMPTZ | no | Indexed; immutable (no update/delete API) |
+
+## 15. Entity ↔ requirement mapping notes
+
+- `Coordinator`, `Advisor`, `Supervisor`, `Student` are logical entities implemented as profile tables (one-to-one with `User`), giving a single authentication table and five role types.
+- `FinalReport` is a separate relation referencing `Document` (rather than only a path on `Application`/`Placement`) so deadlines, lateness, and acknowledgement are attributable and version history stays in `Document`.
+- `SupervisorEvaluation` uses normalized `EvaluationScore` rows instead of `Score1…ScoreN` to satisfy 1NF/2NF and permit data-driven criteria.
+- `AdvisorAssignment` replaces stored `advisor_id` columns on `Student`/`Placement`, preserving history required by rules 7–8.
