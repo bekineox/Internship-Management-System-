@@ -176,12 +176,17 @@ Derived read-only: `student` = `application.student`; `company` = `application.p
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
 | placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
-| advisor_id | BIGINT | no | FK → `accounts_advisor` (PROTECT) |
+| advisor_id | BIGINT | no | FK → `accounts_advisor` (PROTECT); active advisor from the student's department (service) |
 | assigned_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
-| assigned_at | TIMESTAMPTZ | no | Auto-set |
-| ended_at | TIMESTAMPTZ | yes | Set on reassignment |
-| is_active | BOOLEAN | no | Default TRUE; partial unique on `placement_id` WHERE `is_active` |
-| change_reason | TEXT | no | Default empty; reason for assignment/end |
+| assigned_at | TIMESTAMPTZ | no | Set by service (`timezone.now()`); index `(placement_id, assigned_at)` |
+| ended_at | TIMESTAMPTZ | yes | Set on reassignment/placement cancellation |
+| is_active | BOOLEAN | no | Default TRUE; partial unique `uniq_active_advisor_assignment` on `placement_id` WHERE `is_active` |
+| change_reason | TEXT | no | Default empty; required non-empty reason on reassignment |
+
+CHECK constraints: `advisor_assignment_state_valid` (`(is_active AND ended_at IS NULL) OR (NOT is_active AND ended_at IS NOT NULL)`).
+Indexes: `(advisor_id, is_active)` (`advisor_assign_active_idx`), `(placement_id, assigned_at)` (`advisor_assign_hist_idx`).
+
+History rows are never deleted. Reassignment closes the current active row (`is_active=False`, `ended_at=now`) and inserts a new active row; cancelling a placement closes its active assignment(s) (A-33, Milestone 5).
 
 ### `placements_placementchangerequest`
 | Column | Type | Null | Constraints / Notes |
@@ -209,35 +214,39 @@ Derived read-only: `student` = `application.student`; `company` = `application.p
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
 | placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
-| entry_type | VARCHAR(10) | no | `DAILY` (default), `WEEKLY` |
-| entry_date | DATE | no | Gregorian; must fall within placement dates (service) |
-| hours_worked | NUMERIC(5,1) | no | CHECK > 0; daily ≤ 24, weekly ≤ 168 (service) |
-| activities | TEXT | no | Tasks/activities |
+| entry_type | VARCHAR(10) | no | `DAILY` (default), `WEEKLY`; CHECK `logentry_type_valid` |
+| entry_date | DATE | no | Gregorian; must fall within placement dates and ≤ today (service, A-34) |
+| hours_worked | NUMERIC(5,1) | no | CHECK `logentry_hours_positive` (> 0); daily ≤ 24, weekly ≤ 168 (service) |
+| activities | TEXT | no | Tasks/activities; non-empty (service) |
 | issues | TEXT | no | Default empty; issues/learning notes |
-| created_at / updated_at | TIMESTAMPTZ | no | Index (placement_id, entry_date) |
+| created_at / updated_at | TIMESTAMPTZ | no | Index `logentry_placement_date_idx` on `(placement_id, entry_date)` |
+
+Ordering: `-entry_date, -id`. Multiple entries (daily/weekly) may share the same date; duplicate dates are allowed.
 
 ### `logbooks_logentryfeedback`
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
 | log_entry_id | BIGINT | no | FK → `logbooks_logentry` (PROTECT) |
-| author_id | BIGINT | no | FK → `accounts_advisor` (PROTECT) — must be currently assigned at write time |
-| comment | TEXT | no | Non-empty |
-| created_at | TIMESTAMPTZ | no | |
+| author_id | BIGINT | no | FK → `accounts_advisor` (PROTECT) — must be currently assigned at write time (service) |
+| comment | TEXT | no | Non-empty (service) |
+| created_at | TIMESTAMPTZ | no | Append-only; ordering `created_at, id` |
 
 ### `logbooks_attendance`
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
 | placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
-| attendance_date | DATE | no | UNIQUE together with `placement_id` |
-| status | VARCHAR(16) | no | `PRESENT`, `ABSENT_EXCUSED`, `ABSENT_UNEXCUSED` (default for new absence) |
-| hours_worked | NUMERIC(4,1) | yes | Required (> 0, ≤ 24) when `PRESENT`, else NULL (service) |
+| attendance_date | DATE | no | UNIQUE `uniq_attendance_placement_date` together with `placement_id`; within placement dates and ≤ today (service, A-35) |
+| status | VARCHAR(16) | no | `PRESENT`, `ABSENT_EXCUSED`, `ABSENT_UNEXCUSED` (default `ABSENT_UNEXCUSED`); CHECK `attendance_status_valid` |
+| hours_worked | NUMERIC(4,1) | yes | Required when `PRESENT`, NULL for absences; CHECK `attendance_hours_valid` (NULL or > 0 and ≤ 24), `attendance_hours_presence`, `attendance_hours_absence` |
 | remarks | TEXT | no | Default empty; reason for absence |
 | recorded_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
-| classified_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL); set when absence status is changed |
+| classified_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL); set when absence status is changed by staff |
 | classified_at | TIMESTAMPTZ | yes | |
-| created_at / updated_at | TIMESTAMPTZ | no | |
+| created_at / updated_at | TIMESTAMPTZ | no | Index `attendance_place_status_idx` on `(placement_id, status)` |
+
+Ordering: `-attendance_date, -id`.
 
 ## 8. `evaluations`
 
@@ -259,11 +268,13 @@ Criteria are **master data, not official policy**. Demo seed data is labelled as
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
-| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT) |
-| advisor_id | BIGINT | no | FK → `accounts_advisor` (PROTECT); must be active assignment at write |
-| evaluation_date | DATE | no | Gregorian |
-| comments | TEXT | no | Non-empty |
-| created_at / updated_at | TIMESTAMPTZ | no | |
+| placement_id | BIGINT | no | FK → `placements_placement` (PROTECT); placement must be `OFFICIAL` at write (service) |
+| advisor_id | BIGINT | no | FK → `accounts_advisor` (PROTECT); must be an active assignment at write (service, A-36) |
+| evaluation_date | DATE | no | Gregorian; within placement dates and ≤ today (service) |
+| comments | TEXT | no | Non-empty; CHECK `midterm_comments_nonempty` |
+| created_at / updated_at | TIMESTAMPTZ | no | Index `midterm_place_date_idx` on `(placement_id, evaluation_date)` |
+
+Ordering: `-evaluation_date, -id`. Multiple check-in notes per placement are allowed; there is no update or delete endpoint. The remaining `evaluations` tables (criteria, supervisor evaluation, scores) arrive in Milestone 6.
 
 ### `evaluations_supervisorevaluation`
 | Column | Type | Null | Constraints / Notes |

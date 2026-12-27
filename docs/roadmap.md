@@ -10,8 +10,8 @@ Development follows the ten milestones from the project brief, one at a time. A 
 | 2 | Custom user model, session auth, five roles, RBAC | **Complete** (verified, see milestone 2 report) |
 | 3 | Departments, students, companies, opportunities, eligibility | **Complete** (verified, see milestone 3 report) |
 | 4 | Applications, coordinator approvals, official letters, placement confirmation | **Complete** (verified, see milestone 4 report) |
-| 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Next** |
-| 6 | Supervisor evaluations, advisor feedback, final reports, documents | Planned |
+| 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Complete** (verified, see milestone 5 report) |
+| 6 | Supervisor evaluations, advisor feedback, final reports, documents | **Next** |
 | 7 | Defense scheduling, final grading, completion certificates | Planned |
 | 8 | Frontend integration, reporting, dashboards | Planned |
 | 9 | Testing, security review, performance validation, documentation | Planned |
@@ -64,10 +64,18 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - Private document download (`GET /api/documents/<id>/download/`) with role scoping, `404` for out-of-scope/missing files, attachment disposition, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`; no static media route.
 - Audit events (`application.*`, `placement.*`, `document.*`) and in-app notifications for every workflow transition; OpenAPI documentation validated with `spectacular --validate`; 50 new backend tests (174 total, 97% app coverage); assumptions A-21, A-24…A-32 recorded in the conflict register and workflow reference added in `docs/requirements/workflows.md`; verification details in `docs/milestone-4-report.md`.
 
-## Milestone 5 — next scope
+## Milestone 5 — delivered scope (verified)
 
-- Advisor assignment and reassignment history (`AdvisorAssignment`: active row per placement, close old row, audit, notifications) and advisor-scoped access to assigned placements/documents (FR-11).
-- Daily/weekly logbook entries with advisor feedback and edit rules (FR-12, A-11/C-02).
-- Attendance recording, absence classification (student, advisor, coordinator), and the unexcused-absence threshold flag on placements with notifications.
-- Supervisor read-only log summary for own-company interns (C-03) and absence/threshold notifications.
+- `AdvisorAssignment` model (`placements.0002_advisorassignment`) with partial unique active row per placement, state CHECK constraint, history indexes; `POST /api/placements/<id>/advisor/` (assign/reassign by the department Coordinator with active same-department advisor, reason required on reassignment, same-advisor and non-`OFFICIAL` rejections, audit `placement.advisor_assigned`, notifications to new advisor, previous advisor and student); `GET /api/placements/<id>/advisor-assignments/`; active advisor summary embedded in placement responses; cancellation closes active assignments; advisor read scope (any assignment row, active or historical) across placements, applications and documents (FR-11, A-33).
+- New `logbooks` app (`0001_initial`, `0002_attendance_attendance_hours_absence`): `LogEntry` (`DAILY` default / `WEEKLY`, positive hours, daily ≤ 24 / weekly ≤ 168, non-empty activities, no delete), `GET/POST /api/log-entries/`, `GET/PATCH /api/log-entries/<id>/` with role scoping, date window (`today <= end_date`, `entry_date <= min(end_date, today)`) and changed-field audit; append-only advisor feedback `POST /api/log-entries/<id>/feedback/` (active advisor only, audit `logbook.feedback_added`, student notification) (FR-11/FR-12/FR-13, A-34).
+- Attendance: `Attendance` model with unique `(placement, date)` and status/hours CHECK constraints, `GET/POST /api/attendance/`, `GET/PATCH /api/attendance/<id>/` (student `PRESENT`/`ABSENT_UNEXCUSED` only, edit lock once excused or staff-classified), `POST /api/attendance/<id>/classify/` (active advisor or department Coordinator, differing target, optional remarks replacement, audit `attendance.classified`, student notification), and dynamic absence-threshold recomputation (`UNEXCUSED_ABSENCE_LIMIT`, default 10) with per-generation dedupe notifications to the active advisor and active department coordinators and trigger/clear audits (FR-12/FR-15, A-35).
+- Supervisor read-only summary `GET /api/supervisor/log-summary/` for `OFFICIAL`/`COMPLETED` own-company placements (placement/student/position basics, log entry count, total hours, latest entry date, entries only; other roles `403`; never attendance, feedback, documents, grades or applications) (C-03, A-35).
+- New `evaluations` app (`0001_initial`) with `MidTermEvaluation` and `GET/POST /api/midterm-evaluations/`, `GET /api/midterm-evaluations/<id>/`: created only by the active assigned advisor on `OFFICIAL` placements (date within placement and ≤ today, non-empty comments, multiple notes, no update/delete), read-scoped for student, assigned advisor, department Coordinator and UIL Admin, supervisors `403`; audit `evaluation.midterm_created` and student notification (FR-14, A-36).
+- Docs-first commit `3e1a4c7` recorded assumptions A-33…A-36 and workflow sections 4–8 in `docs/requirements/workflows.md`; all new endpoints documented with validated OpenAPI schema; 28 new backend tests (202 total, 98% app coverage); verification details in `docs/milestone-5-report.md`.
+
+## Milestone 6 — next scope
+
+- Supervisor evaluation: `EvaluationCriterion` master data, `SupervisorEvaluation` (`DRAFT`/`SUBMITTED`) and `EvaluationScore` for own-company interns (FR-16), with scoring rules, submit lock, audit and notifications to advisor/coordinator.
+- Final report submission (`FinalReport` + `Document(FINAL_REPORT)`, PDF validation), lateness flag and Coordinator acknowledgement before grade finalization (FR-17, C-08).
+- Document types `FINAL_REPORT` and `COMPLETION_CERTIFICATE` wired into the protected download/storage pipeline; report/evaluation notifications and missing-evaluation alerts.
 - Tests, OpenAPI documentation, and PostgreSQL verification in CI.
