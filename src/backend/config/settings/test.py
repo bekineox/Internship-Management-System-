@@ -24,8 +24,15 @@ PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]
 
-# Throttling is disabled by default so unrelated tests are not rate limited.
-REST_FRAMEWORK = {**REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": {"login": None}}  # noqa: F405
+# High default login rate so unrelated tests are not throttled; throttle tests override it.
+REST_FRAMEWORK = {**REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": {"login": "1000/min"}}  # noqa: F405
+
+CACHES = {  # noqa: F405
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "amu-ims-test-cache",
+    }
+}
 
 _test_database_url = os.environ.get("TEST_DATABASE_URL")
 if _test_database_url:

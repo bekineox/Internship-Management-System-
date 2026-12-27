@@ -10,11 +10,14 @@ from django.contrib import admin
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
+from apps.accounts.urls import auth_urlpatterns, user_urlpatterns
 from apps.common.views import spa_index
 
 urlpatterns = [
     path("django-admin/", admin.site.urls),
     path("api/", include("apps.common.urls")),
+    path("api/auth/", include(auth_urlpatterns)),
+    path("api/", include(user_urlpatterns)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
