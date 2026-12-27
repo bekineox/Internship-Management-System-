@@ -135,6 +135,7 @@ erDiagram
         smallint semester
         smallint slots
         varchar status "ACTIVE|RETIRED"
+        date application_deadline
     }
     APPLICATIONS_APPLICATION {
         bigint id PK
@@ -339,7 +340,8 @@ All tables also carry `created_at` / `updated_at` where meaningful (omitted abov
 | `departments_department` | `name`, `code` | UNIQUE | Master data integrity |
 | `departments_academicprogram` | `code`; `(department_id, name)` | UNIQUE | Master data integrity |
 | `companies_company` | `Lower(name)` | UNIQUE (functional index) | Prevent duplicate host organizations |
-| `opportunities_position` | `slots >= 1` | CHECK | Valid capacity |
+| `accounts_student` | `eligibility_status IN ('PENDING','ELIGIBLE','INELIGIBLE')` | CHECK | Defense in depth alongside service rules |
+| `opportunities_position` | `slots >= 1`, `duration_weeks > 0`, `year >= 1`, `semester IN (1,2)`, `status IN ('ACTIVE','RETIRED')` | CHECK | Valid posting data and lifecycle |
 | `applications_application` | `(student_id, position_id)` WHERE `status IN ('PENDING','APPROVED')` | PARTIAL UNIQUE | Rule 1: no duplicate active application per position (FR-07) |
 | `applications_application` | `(student_id)` WHERE `status IN ('APPROVED','PLACED')` | PARTIAL UNIQUE | Rule 2: at most one reserved/official placement pipeline per student |
 | `placements_placement` | `application_id`; `end_date > start_date` | UNIQUE, CHECK | One placement per application; valid period |
@@ -409,7 +411,9 @@ Each operation below runs in `transaction.atomic()` and acquires row locks where
 
 | Operation | Locks / checks | Writes |
 |---|---|---|
-| Submit application | Lock position row (`select_for_update`); position `ACTIVE`; reserved < slots; no APPROVED/PLACED app; no active app for position; student not `INELIGIBLE` | `Application(PENDING)`, notification, audit |
+| Create / update / retire / activate position | Lock position row on update/transition; actor UIL Admin; company active for create and activation; slots >= reserved | `Position`, audit |
+| Verify / reclassify eligibility | Lock student row (`select_for_update`); actor coordinator of student's department; active student; target status differs | `Student` eligibility/verifier fields, audit, notification |
+| Submit application | Lock position row (`select_for_update`); position `ACTIVE`; company active; deadline not passed (A-21); reserved < slots; no APPROVED/PLACED app; no active app for position; student not `INELIGIBLE` | `Application(PENDING)`, notification, audit |
 | Approve application | Lock position + application + student's application set; actor is coordinator of student's department; student `ELIGIBLE`; no other APPROVED/PLACED app; reserved < slots | `Application → APPROVED`, decision fields, slot now reserved by count, audit, notification, request letter Document |
 | Reject application | Lock application; coordinator dept check; must be `PENDING`; reason required | `Application → REJECTED`, audit, notification |
 | Withdraw pending application | Lock application; owning student; `PENDING` only | `Application → CANCELLED`, audit |

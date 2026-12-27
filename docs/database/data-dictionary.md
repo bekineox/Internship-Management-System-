@@ -33,6 +33,8 @@
 | eligibility_verified_at | TIMESTAMPTZ | yes | |
 | created_at / updated_at | TIMESTAMPTZ | no | |
 
+CHECK: `eligibility_status IN ('PENDING', 'ELIGIBLE', 'INELIGIBLE')`. Transition and note rules are service-enforced (A-23).
+
 ### `accounts_coordinator`
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
@@ -104,12 +106,15 @@ Same structure as coordinator (`user_id` unique, `department_id` FK PROTECT, tim
 | duration_weeks | SMALLINT | no | CHECK > 0 |
 | year | SMALLINT | no | Ethiopian Calendar academic year label (A-15), e.g., 2019 |
 | semester | SMALLINT | no | CHECK IN (1, 2) |
-| slots | SMALLINT | no | Default 1; CHECK ≥ 1 |
-| status | VARCHAR(10) | no | `ACTIVE` (default), `RETIRED`; only ACTIVE visible to students |
+| slots | SMALLINT | no | Default 1; CHECK ≥ 1; cannot be lowered below reserved slots (service) |
+| status | VARCHAR(10) | no | `ACTIVE` (default), `RETIRED`; only ACTIVE positions of active companies are visible to students |
+| application_deadline | DATE | yes | Nullable Gregorian date (A-21); last day students may apply; enforced by the application service in Milestone 4 |
 | created_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
 | created_at / updated_at | TIMESTAMPTZ | no | |
 
-Derived (not stored): `reserved_slots` = count of applications with status `APPROVED` or `PLACED`; `available_slots = slots − reserved_slots`.
+CHECK: `duration_weeks > 0`, `year >= 1`, `semester IN (1, 2)`, `slots >= 1`, `status IN ('ACTIVE', 'RETIRED')`.
+Indexes: `(status, year, semester)`, `(status, title)`, FK index on `company_id`.
+Derived (not stored): `reserved_slots` = count of applications with status `APPROVED` or `PLACED`; `available_slots = slots − reserved_slots`. Both are exposed by the API; they equal `0` / `slots` until the Application model is introduced in Milestone 4.
 
 ## 5. `applications`
 
@@ -356,7 +361,7 @@ CHECK: type-appropriate owner (service-validated): acceptance letter requires `a
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
 | recipient_id | BIGINT | no | FK → `accounts_user` (PROTECT) |
-| category | VARCHAR(40) | no | e.g., `APPLICATION`, `PLACEMENT`, `LOGBOOK`, `ATTENDANCE`, `EVALUATION`, `REPORT`, `DEFENSE`, `GRADE`, `CERTIFICATE`, `ACCOUNT` |
+| category | VARCHAR(40) | no | `APPLICATION`, `PLACEMENT`, `LOGBOOK`, `ATTENDANCE`, `EVALUATION`, `REPORT`, `DEFENSE`, `GRADE`, `CERTIFICATE`, `ACCOUNT`, `ELIGIBILITY` |
 | title | VARCHAR(200) | no | |
 | message | TEXT | no | |
 | link | VARCHAR(255) | no | Default empty; frontend route hint |
