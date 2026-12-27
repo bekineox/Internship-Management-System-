@@ -8,8 +8,8 @@ Development follows the ten milestones from the project brief, one at a time. A 
 |---|---|---|
 | 1 | Architecture, repository setup, database design, Docker, CI foundation | **Complete** (verified, see milestone 1 report) |
 | 2 | Custom user model, session auth, five roles, RBAC | **Complete** (verified, see milestone 2 report) |
-| 3 | Departments, students, companies, opportunities, eligibility | **Next** |
-| 4 | Applications, coordinator approvals, official letters, placement confirmation | Planned |
+| 3 | Departments, students, companies, opportunities, eligibility | **Complete** (verified, see milestone 3 report) |
+| 4 | Applications, coordinator approvals, official letters, placement confirmation | **Next** |
 | 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | Planned |
 | 6 | Supervisor evaluations, advisor feedback, final reports, documents | Planned |
 | 7 | Defense scheduling, final grading, completion certificates | Planned |
@@ -42,10 +42,21 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - Docker entrypoint and compose run migrations now that the custom user migration exists.
 - Tests: 48 backend tests covering the above; verification details in `docs/milestone-2-report.md`.
 
-## Milestone 3 — planned scope (next)
+## Milestone 3 — delivered scope (verified)
 
-- Master data APIs: departments, academic programs, companies (UIL-managed, scoped read access for coordinators/advisors).
-- Internship positions/opportunities with slot counts, deadlines, status lifecycle and search/filter for students.
-- Coordinator eligibility verification (`PENDING → ELIGIBLE/INELIGIBLE`, reason/note, verification metadata, audit, notifications on reclassification).
-- Company supervisor accounts bound to companies by UIL Admin.
-- Tests and OpenAPI documentation for the above; PostgreSQL constraint verification in CI.
+- Master data APIs for departments and academic programs (UIL Admin writes; Coordinators/Advisors read only their own department; case-insensitive uniqueness; program department immutable; deactivation does not cascade; audit on create/update).
+- Host-organization APIs (UIL Admin writes; Coordinators/Advisors read all, Students read active companies only, Supervisors read their own company; case-insensitive unique name; deactivation never cascades; audit on create/update).
+- Internship positions/opportunities with slots, optional `application_deadline` (A-21; enforced in M4), `ACTIVE`/`RETIRED` lifecycle actions, immutable company/status on PATCH, reserved/available slot fields, audit events for create/update/retire/activate, and role-scoped student search/filter/detail (FR-05, FR-06).
+- Coordinator eligibility verification (`PENDING → ELIGIBLE/INELIGIBLE` with note requirements, verifier/timestamp metadata, row lock, audit with reclassification metadata, and an in-app notification to the student on every status change; A-01, A-23).
+- In-app notification model, dedupe service, own-inbox API with read/read-all actions and filters (A-19).
+- Supervisor company/job-title rebinding through the existing UIL user-management PATCH endpoint, with inactive-company and role checks and audit metadata.
+- Database CHECK constraints for `Position` and `Student.eligibility_status` plus the notification partial unique dedupe constraint; verified locally on SQLite and in CI on PostgreSQL 16.
+- OpenAPI documentation for all 16 new paths (`spectacular --validate` clean); 76 new backend tests (124 total, 97% app coverage); assumptions A-21/A-22/A-23 recorded in the conflict register; verification details in `docs/milestone-3-report.md`.
+
+## Milestone 4 — next scope
+
+- Student applications (FR-07) against active positions of active companies, enforcing `application_deadline`, slot availability, one active application per position, one approved/placed internship per student, and eligibility.
+- Department Coordinator review/approve/reject (FR-08) with reserved-slot locking, auto-cancellation of other pending applications on official placement, and notifications/audit.
+- Official request letters, scanned company acceptance letters, and placement confirmation (C-04, A-22 follow-ups).
+- Replace the Milestone 3 `reserved_slots_for` fallback with the real `Application` model query and keep position slot guards transactionally consistent.
+- Tests, OpenAPI documentation, and PostgreSQL verification in CI.
