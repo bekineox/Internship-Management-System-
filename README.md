@@ -32,7 +32,10 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 
 ```
 .
-├── .github/workflows/ci.yml      # CI: backend (PostgreSQL), frontend, Docker build
+├── .github/
+│   ├── workflows/ci.yml          # CI: backend (PostgreSQL), frontend, Docker build
+│   ├── ISSUE_TEMPLATE/           # task and bug report templates
+│   └── pull_request_template.md  # PR summary, testing and review checklist
 ├── docs/
 │   ├── architecture.md
 │   ├── roadmap.md
@@ -51,6 +54,7 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 ├── .gitignore
 ├── Dockerfile                    # multi-stage production image
 ├── docker-compose.yml            # dev stack: PostgreSQL + Django + Vite
+├── CONTRIBUTING.md               # branching, PR review, issues/board, commit standards
 └── README.md
 ```
 
@@ -65,6 +69,7 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 | [`docs/roadmap.md`](docs/roadmap.md) | Milestones, acceptance criteria, next milestone scope |
 | [`docs/milestone-1-report.md`](docs/milestone-1-report.md) | What was built in Milestone 1 and verification results |
 | [`docs/milestone-2-report.md`](docs/milestone-2-report.md) | Custom user, session auth, RBAC, audit and Milestone 2 verification results |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching strategy, PR/code-review rules, issue board, commit standards, local checks |
 | `/api/docs/` | Live Swagger UI (once the server is running) |
 
 Later academic deliverables (SRS, use cases, activity/sequence diagrams, test plan/report, Gantt chart) are added under `docs/` in their respective phases.
@@ -201,5 +206,6 @@ Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/miles
 - `main` is protected; no direct pushes.
 - Work happens on clearly named feature branches (e.g., `feat/auth-rbac`, `fix/...`, `docs/...`) and enters `main` via pull request with at least one peer approval and green CI.
 - Commit messages are meaningful and prefixed (`feat:`, `fix:`, `test:`, `docs:`, `chore:`); vague messages like "update" are avoided.
-- Track tasks with GitHub Issues and the GitHub Project Board (To Do → In Progress → In Review → Done).
-- Each PR requires at least one approval from another group member and passing CI checks before merging.
+- Track tasks with GitHub Issues and the GitHub Project Board (To Do → In Progress → In Review → Done); use the issue templates under `.github/ISSUE_TEMPLATE/`.
+- Each PR uses `.github/pull_request_template.md`, requires at least one approval from another group member, and needs green CI checks before merging.
+- Full workflow, branch protection recommendations, and commit examples: [`CONTRIBUTING.md`](CONTRIBUTING.md).
