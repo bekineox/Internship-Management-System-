@@ -4,7 +4,7 @@ Web-based Internship Management System for **Arba Minch University (AMU), Facult
 
 The system manages the complete internship workflow: eligibility verification → opportunity discovery → application → coordinator review → request letter → company acceptance → placement verification → advisor assignment → logbooks & attendance → supervisor evaluation → final report → defense → final grading → completion certificate.
 
-> **Status: Milestones 1–2 complete.** Foundation (architecture, database design, Django/React scaffolding, Docker assets, CI) and identity (custom user model, session authentication, five roles, RBAC, first-login password gate, audit trail) are implemented and verified. Business modules are implemented incrementally in Milestones 3–10 (see [`docs/roadmap.md`](docs/roadmap.md)).
+> **Status: Milestones 1–3 complete.** Foundation (architecture, database design, Django/React scaffolding, Docker assets, CI), identity (custom user model, session authentication, five roles, RBAC, first-login password gate, audit trail), and master data / eligibility (departments, academic programs, host organizations, internship positions with lifecycle/search, coordinator eligibility verification, in-app notifications, supervisor company binding) are implemented and verified. Later modules are implemented incrementally in Milestones 4–10 (see [`docs/roadmap.md`](docs/roadmap.md)).
 
 ## Source requirements
 
@@ -41,11 +41,12 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 │   ├── roadmap.md
 │   ├── milestone-1-report.md
 │   ├── milestone-2-report.md
+│   ├── milestone-3-report.md
 │   ├── requirements/conflict-register.md
 │   └── database/{erd.md,data-dictionary.md}
 ├── src/
 │   ├── backend/                  # Django project (config/, apps/, requirements/)
-│   │   └── apps/                 # common, accounts, departments, companies, audit, ...
+│   │   └── apps/                 # common, accounts, departments, companies, opportunities, notifications, students, audit, ...
 │   └── frontend/                 # Vite + React app
 ├── tests/                        # system / end-to-end tests (from Milestone 8–9)
 ├── docker/entrypoint.sh
@@ -69,6 +70,7 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 | [`docs/roadmap.md`](docs/roadmap.md) | Milestones, acceptance criteria, next milestone scope |
 | [`docs/milestone-1-report.md`](docs/milestone-1-report.md) | What was built in Milestone 1 and verification results |
 | [`docs/milestone-2-report.md`](docs/milestone-2-report.md) | Custom user, session auth, RBAC, audit and Milestone 2 verification results |
+| [`docs/milestone-3-report.md`](docs/milestone-3-report.md) | Master data, opportunities, eligibility verification, notifications and Milestone 3 verification results |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching strategy, PR/code-review rules, issue board, commit standards, local checks |
 | `/api/docs/` | Live Swagger UI (once the server is running) |
 
@@ -106,7 +108,7 @@ python manage.py createsuperuser   # prompts for username, email, full name, pas
 python manage.py runserver 0.0.0.0:8000
 ```
 
-> **Database note:** the custom `accounts.User` model owns migration `accounts.0001_initial`, so `migrate` creates the correct auth tables from scratch. If you already have an old local database created before Milestone 2, recreate it (do not reuse it). `createsuperuser` creates a UIL Admin account and is the only way to bootstrap the first administrator — no default credentials exist.
+> **Database note:** the custom `accounts.User` model owns migration `accounts.0001_initial`, so `migrate` creates the correct auth tables from scratch. If you already have an old local database created before Milestone 2, recreate it (do not reuse it). Milestone 3 adds `accounts.0002_student_student_eligibility_valid`, `notifications.0001_initial`, and `opportunities.0001_initial` — run `python manage.py migrate` to apply them. `createsuperuser` creates a UIL Admin account and is the only way to bootstrap the first administrator — no default credentials exist.
 
 Backend tests (SQLite in-memory by default, or PostgreSQL when `TEST_DATABASE_URL` is set):
 
@@ -157,7 +159,7 @@ docker build -t amu-ims:latest .
 
 The multi-stage image builds the React app, installs production Python dependencies, runs Gunicorn as a non-root user, and serves the SPA + Django admin static files through WhiteNoise. Run it with `DJANGO_SETTINGS_MODULE=config.settings.prod` and the production environment variables documented in `.env.example`.
 
-## API overview (Milestones 1–2)
+## API overview (Milestones 1–3)
 
 | Method | Endpoint | Access |
 |---|---|---|
@@ -169,17 +171,32 @@ The multi-stage image builds the React app, installs production Python dependenc
 | GET | `/api/auth/me/` | Authenticated |
 | POST | `/api/auth/change-password/` | Authenticated — required on first login |
 | GET, POST | `/api/users/` | UIL Admin (all roles) / Coordinator (own-department students & advisors only) |
-| GET, PATCH | `/api/users/<id>/` | Within caller's scope; out-of-scope returns 404 |
+| GET, PATCH | `/api/users/<id>/` | Within caller's scope; out-of-scope returns 404. UIL Admin may also change a supervisor's `company`/`job_title` binding. |
 | POST | `/api/users/<id>/reset-password/` | UIL Admin only — issues one-time temporary password |
+| GET, POST | `/api/departments/` | GET: UIL Admin/Coordinator/Advisor (scoped) · POST: UIL Admin |
+| GET, PATCH | `/api/departments/<id>/` | GET scoped · PATCH UIL Admin (no DELETE; deactivate via `is_active`) |
+| GET, POST | `/api/programs/` | GET: UIL Admin/Coordinator/Advisor (scoped) · POST: UIL Admin (active department required) |
+| GET, PATCH | `/api/programs/<id>/` | GET scoped · PATCH UIL Admin (`department` immutable) |
+| GET, POST | `/api/companies/` | GET: staff all, Student active only, Supervisor own company · POST: UIL Admin |
+| GET, PATCH | `/api/companies/<id>/` | GET scoped (404 outside scope) · PATCH UIL Admin (no DELETE) |
+| GET, POST | `/api/positions/` | GET role-scoped (Students see only ACTIVE positions of ACTIVE companies) with `search`, `company`, `industry`, `location`, `year`, `semester`, `status` filters · POST UIL Admin |
+| GET, PATCH | `/api/positions/<id>/` | GET scoped · PATCH UIL Admin (company/status immutable) |
+| POST | `/api/positions/<id>/retire/`, `/api/positions/<id>/activate/` | UIL Admin only — lifecycle transitions with audit |
+| GET | `/api/students/` | UIL Admin (all) / Coordinator (own department only); filters `eligibility_status`, `program`, `department`, `academic_year`, `is_active`, `search` |
+| GET | `/api/students/<id>/` | UIL Admin / Coordinator (own department) / Student (own record); out-of-scope 404 |
+| POST | `/api/students/<id>/eligibility/` | Department Coordinator only — set `ELIGIBLE`/`INELIGIBLE` with note (note required for `INELIGIBLE`); audits and notifies the student |
+| GET | `/api/notifications/` | Authenticated — own inbox only; filters `is_read`, `category` |
+| POST | `/api/notifications/<id>/read/`, `/api/notifications/read-all/` | Authenticated — mark own notification(s) read |
 
-User accounts created through the API receive a one-time temporary password and must change it before any other business endpoint works (`403 password_change_required`). Swagger UI at `/api/docs/` can be used for manual verification: call `GET /api/auth/csrf/` first, then send the `X-CSRFToken` header on unsafe requests.
+User accounts created through the API receive a one-time temporary password and must change it before any other business endpoint works (`403 password_change_required`). Role scoping is enforced on the backend; out-of-scope detail requests return `404`. Assumptions introduced in Milestone 3 (A-21 position deadline, A-22 deactivation behaviour, A-23 eligibility transitions/notifications) are documented in [`docs/requirements/conflict-register.md`](docs/requirements/conflict-register.md), and endpoint details are in Swagger UI at `/api/docs/` — call `GET /api/auth/csrf/` first, then send the `X-CSRFToken` header on unsafe requests.
 
 ## Testing summary (locally executed)
 
 | Suite | Command | Result |
 |---|---|---|
 | Backend lint | `ruff check .` (in `src/backend`) | Passed — all checks passed |
-| Backend tests | `pytest` (SQLite in-memory) | 48 passed |
+| Backend tests | `pytest` (SQLite in-memory) | 124 passed |
+| Backend coverage | `pytest --cov=apps --cov-report=term-missing` | 97% total app coverage |
 | Django check | `python manage.py check` (test settings) | No issues |
 | Migration drift | `manage.py makemigrations --check --dry-run` | No changes detected |
 | OpenAPI schema | `manage.py spectacular --validate` | No warnings, 0 errors |
@@ -187,7 +204,7 @@ User accounts created through the API receive a one-time temporary password and 
 | Frontend tests | `npm test` (Vitest) | 5 passed (2 files) |
 | Frontend build | `npm run build` | Succeeded |
 
-Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/milestone-1-report.md`](docs/milestone-1-report.md) and [`docs/milestone-2-report.md`](docs/milestone-2-report.md) for exact verification notes, including environment limitations on the development machine.
+Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/milestone-1-report.md`](docs/milestone-1-report.md), [`docs/milestone-2-report.md`](docs/milestone-2-report.md) and [`docs/milestone-3-report.md`](docs/milestone-3-report.md) for exact verification notes, including environment limitations on the development machine.
 
 ## Security practices
 
@@ -199,7 +216,7 @@ Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/miles
 - Production settings fail fast on missing secret key, wildcard hosts, `DEBUG=true`, or missing trusted origins.
 - Role-based permissions are enforced on the backend; object-level checks (department, ownership, active advisor assignment, company membership) are enforced in selectors/services.
 - Uploaded documents live in private storage and are served only through authenticated, permission-checked download endpoints (Milestone 6).
-- Audit log entries are append-only (updates/deletes rejected at model level) and cover authentication and account-management actions (NFR-06).
+- Audit log entries are append-only (updates/deletes rejected at model level) and cover authentication, account-management, master-data, position-lifecycle and eligibility-verification actions (NFR-06).
 
 ## Branching and collaboration
 

@@ -46,3 +46,13 @@ class IsSupervisor(RolePermission):
 
 class IsUILAdminOrCoordinator(RolePermission):
     allowed_roles = ("UIL_ADMIN", "COORDINATOR")
+
+
+class IsUILAdminOrCoordinatorOrStudent(RolePermission):
+    allowed_roles = ("UIL_ADMIN", "COORDINATOR", "STUDENT")
+
+
+class IsMasterDataReader(RolePermission):
+    """Roles allowed to read department/program master data (scoped in selectors)."""
+
+    allowed_roles = ("UIL_ADMIN", "COORDINATOR", "ADVISOR")

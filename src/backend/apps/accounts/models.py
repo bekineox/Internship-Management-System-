@@ -124,6 +124,12 @@ class Student(TimeStampedModel):
                 name="student_program_elig_idx",
             ),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(eligibility_status__in=["PENDING", "ELIGIBLE", "INELIGIBLE"]),
+                name="student_eligibility_valid",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.student_number} — {self.user.full_name}"

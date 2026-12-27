@@ -227,8 +227,11 @@ class UserDetailView(APIView):
 
     @extend_schema(
         tags=["Users"],
-        summary="Update name, email, or active status",
-        description="Role and username are immutable after creation.",
+        summary="Update name, email, active status, or supervisor company binding",
+        description=(
+            "Role and username are immutable after creation. UIL Admin may also change a "
+            "supervisor's company/job_title binding; binding fields are rejected for other roles."
+        ),
         request=UserUpdateSerializer,
         responses={200: UserSerializer},
     )
