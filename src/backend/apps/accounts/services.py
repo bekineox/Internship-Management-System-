@@ -320,18 +320,51 @@ def update_user_account(actor, target, data: dict, request=None) -> User:
         if new_active != target.is_active:
             changes["is_active"] = {"from": target.is_active, "to": new_active}
 
+    binding_keys = ("company", "job_title")
+    if any(key in data for key in binding_keys):
+        if target.role != User.Role.SUPERVISOR:
+            errors = {}
+            if "company" in data:
+                errors["company"] = ["Only supervisor accounts are bound to a host organization."]
+            if "job_title" in data:
+                errors["job_title"] = ["Only supervisor accounts have a job title."]
+            raise DRFValidationError(errors)
+        supervisor = get_profile(target, "supervisor_profile")
+        if supervisor is None:
+            raise DRFValidationError(
+                {"detail": ["Supervisor profile is missing for this account."]}
+            )
+        if "company" in data:
+            company = data["company"]
+            if company.pk != supervisor.company_id:
+                if not company.is_active:
+                    raise DRFValidationError({"company": ["Selected company is inactive."]})
+                changes["company"] = {"from": supervisor.company_id, "to": company.pk}
+        if "job_title" in data:
+            job_title = (data.get("job_title") or "").strip()
+            if job_title != supervisor.job_title:
+                changes["job_title"] = {"from": supervisor.job_title, "to": job_title}
+
     if not changes:
         return target
 
     old_active = target.is_active
     with transaction.atomic():
+        user_fields = [key for key in changes if key in ("full_name", "email", "is_active")]
+        profile_fields = [key for key in changes if key in binding_keys]
         if "full_name" in changes:
             target.full_name = changes["full_name"]["to"]
         if "email" in changes:
             target.email = changes["email"]["to"]
         if "is_active" in changes:
             target.is_active = changes["is_active"]["to"]
-        target.save(update_fields=[*changes.keys()])
+        if user_fields:
+            target.save(update_fields=user_fields)
+        if profile_fields:
+            supervisor = get_profile(target, "supervisor_profile")
+            for field in profile_fields:
+                setattr(supervisor, field, changes[field]["to"])
+            supervisor.save(update_fields=[*profile_fields, "updated_at"])
 
         if "is_active" in changes:
             action = "user.reactivated" if target.is_active else "user.deactivated"

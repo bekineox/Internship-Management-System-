@@ -189,6 +189,11 @@ class UserUpdateSerializer(serializers.Serializer):
     full_name = serializers.CharField(max_length=150, required=False)
     email = serializers.EmailField(max_length=254, required=False)
     is_active = serializers.BooleanField(required=False)
+    # Supervisor binding fields (UIL Admin only; rejected for other roles).
+    company = serializers.PrimaryKeyRelatedField(
+        queryset=Company.objects.all(), required=False
+    )
+    job_title = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
 
 class UserCreateResponseSerializer(serializers.Serializer):
