@@ -40,7 +40,7 @@ def verify_student_eligibility(actor, student_id, *, status, note="", request=No
 
     with transaction.atomic():
         student = get_object_or_404(
-            Student.objects.select_for_update().select_related(
+            Student.objects.select_for_update(of=("self",)).select_related(
                 "user", "program__department", "eligibility_verified_by"
             ),
             pk=student_id,

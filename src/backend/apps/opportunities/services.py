@@ -122,7 +122,7 @@ def update_position(actor, position, data, request=None) -> Position:
 
     with transaction.atomic():
         locked = (
-            Position.objects.select_for_update()
+            Position.objects.select_for_update(of=("self",))
             .select_related("company", "created_by")
             .get(pk=position.pk)
         )
@@ -170,7 +170,7 @@ def retire_position(actor, position, request=None) -> Position:
     _require_uil_admin(actor)
     with transaction.atomic():
         locked = (
-            Position.objects.select_for_update()
+            Position.objects.select_for_update(of=("self",))
             .select_related("company", "created_by")
             .get(pk=position.pk)
         )
@@ -194,7 +194,7 @@ def activate_position(actor, position, request=None) -> Position:
     _require_uil_admin(actor)
     with transaction.atomic():
         locked = (
-            Position.objects.select_for_update()
+            Position.objects.select_for_update(of=("self",))
             .select_related("company", "created_by")
             .get(pk=position.pk)
         )
