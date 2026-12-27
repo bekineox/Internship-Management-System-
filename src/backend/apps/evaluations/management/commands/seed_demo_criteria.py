@@ -58,17 +58,16 @@ class Command(BaseCommand):
         existing_count = 0
         with transaction.atomic():
             for code, name, description, max_score, display_order in DEMO_CRITERIA:
-                criterion, created = EvaluationCriterion.objects.get_or_create(
-                    code=code,
-                    defaults={
-                        "name": name,
-                        "description": description,
-                        "max_score": max_score,
-                        "display_order": display_order,
-                        "is_active": True,
-                    },
-                )
-                if created:
+                criterion = EvaluationCriterion.objects.filter(code__iexact=code).first()
+                if criterion is None:
+                    criterion = EvaluationCriterion.objects.create(
+                        code=code,
+                        name=name,
+                        description=description,
+                        max_score=max_score,
+                        display_order=display_order,
+                        is_active=True,
+                    )
                     created_count += 1
                     record_audit(
                         actor=None,

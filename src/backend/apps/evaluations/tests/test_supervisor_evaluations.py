@@ -349,16 +349,27 @@ def test_evaluation_criteria_api_permissions_validation_audit_and_seed(
     assert admin_client.put(f"{list_url}{comm['id']}/", {}, format="json").status_code == 405
     assert admin_client.delete(f"{list_url}{comm['id']}/").status_code == 405
 
-    # Idempotent placeholder seed command never overwrites existing criteria.
+    # Idempotent placeholder seed command never overwrites existing criteria, even
+    # when an existing code differs only by letter case.
+    existing_lower = EvaluationCriterion.objects.create(
+        code="placeholder_quality",
+        name="[PLACEHOLDER] Existing quality",
+        max_score=Decimal("25.00"),
+        display_order=7,
+    )
     before = AuditLog.objects.filter(action="evaluation.criterion_seeded").count()
     out = StringIO()
     call_command("seed_demo_criteria", stdout=out)
     seeded = list(EvaluationCriterion.objects.filter(name__startswith="[PLACEHOLDER]"))
     assert len(seeded) == 5
-    assert all("PLACEHOLDER" in row.code for row in seeded)
-    assert all(row.max_score == Decimal("20.00") for row in seeded)
+    assert all("placeholder" in row.code.lower() for row in seeded)
+    assert all(
+        row.max_score
+        == (Decimal("25.00") if row.pk == existing_lower.pk else Decimal("20.00"))
+        for row in seeded
+    )
     assert (
-        AuditLog.objects.filter(action="evaluation.criterion_seeded").count() == before + 5
+        AuditLog.objects.filter(action="evaluation.criterion_seeded").count() == before + 4
     )
     first = seeded[0]
     first.name = "Customized placeholder"
@@ -375,8 +386,9 @@ def test_evaluation_criteria_api_permissions_validation_audit_and_seed(
     assert EvaluationCriterion.objects.count() == count_before
     assert "Created 0 placeholder criteria" in out.getvalue()
     assert EvaluationCriterion.objects.get(pk=first.pk).name == "Customized placeholder"
+    assert EvaluationCriterion.objects.get(pk=existing_lower.pk).max_score == Decimal("25.00")
     assert (
-        AuditLog.objects.filter(action="evaluation.criterion_seeded").count() == before + 5
+        AuditLog.objects.filter(action="evaluation.criterion_seeded").count() == before + 4
     )
 
 
