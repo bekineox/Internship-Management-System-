@@ -1,0 +1,437 @@
+# Database Design — AMU Internship Management System
+
+> Status: **Milestone 1 finalized logical design** (implements the 3NF requirement before code migrations). Physical Django models will be added incrementally per milestone; any change requires updating this document and the data dictionary.
+
+## 1. Design principles
+
+1. **PostgreSQL + Django ORM only.** All dates/timestamps are stored in Gregorian format (UTC timestamps, `Africa/Addis_Ababa` display timezone).
+2. **3NF.** Every non-key attribute depends on the whole primary key and nothing but the key. Derived values called out in the requirements (student department, placement company, placement student, current advisor) are exposed through relations/properties, not duplicated columns.
+3. **History is preserved.** Business records and documents are never hard-deleted once created; Django `PROTECT` foreign keys prevent accidental cascading deletes. Account and master-data deactivation uses `is_active`. Status changes and reassignments append audit/history rows.
+4. **Constraints at two levels.** Conditional `UniqueConstraint`s, `CheckConstraint`s and `PROTECT` FKs enforce invariants in PostgreSQL; services additionally enforce cross-table and role-dependent rules inside transactions (`select_for_update`).
+5. **Custom user model first.** The first migration of the project will create `accounts.User` before any `migrate` runs (`AUTH_USER_MODEL = "accounts.User"`).
+
+## 2. Conceptual ERD
+
+```mermaid
+erDiagram
+    USER ||--o| STUDENT : "has profile"
+    USER ||--o| COORDINATOR : "has profile"
+    USER ||--o| ADVISOR : "has profile"
+    USER ||--o| SUPERVISOR : "has profile"
+    USER ||--o{ NOTIFICATION : receives
+    USER ||--o{ AUDIT_LOG : performs
+
+    DEPARTMENT ||--o{ ACADEMIC_PROGRAM : offers
+    DEPARTMENT ||--o{ COORDINATOR : managed_by
+    DEPARTMENT ||--o{ ADVISOR : employs
+    ACADEMIC_PROGRAM ||--o{ STUDENT : enrolls
+
+    COMPANY ||--o{ SUPERVISOR : employs
+    COMPANY ||--o{ POSITION : posts
+
+    STUDENT ||--o{ APPLICATION : submits
+    POSITION ||--o{ APPLICATION : receives
+    APPLICATION ||--o| PLACEMENT : becomes
+
+    PLACEMENT ||--o{ ADVISOR_ASSIGNMENT : history
+    ADVISOR ||--o{ ADVISOR_ASSIGNMENT : serves
+    PLACEMENT ||--o{ LOG_ENTRY : records
+    LOG_ENTRY ||--o{ LOG_ENTRY_FEEDBACK : reviewed_by
+    ADVISOR ||--o{ LOG_ENTRY_FEEDBACK : writes
+    PLACEMENT ||--o{ ATTENDANCE : tracks
+    PLACEMENT ||--o{ MIDTERM_EVALUATION : checked_in
+    ADVISOR ||--o{ MIDTERM_EVALUATION : writes
+    PLACEMENT ||--o| SUPERVISOR_EVALUATION : evaluated
+    SUPERVISOR ||--o{ SUPERVISOR_EVALUATION : submits
+    SUPERVISOR_EVALUATION ||--o{ EVALUATION_SCORE : contains
+    EVALUATION_CRITERION ||--o{ EVALUATION_SCORE : scored_by
+    PLACEMENT ||--o| FINAL_REPORT : produces
+    PLACEMENT ||--o{ DEFENSE : scheduled
+    PLACEMENT ||--o| FINAL_GRADE : graded
+    PLACEMENT ||--o| COMPLETION_CERTIFICATE : certifies
+    PLACEMENT ||--o{ PLACEMENT_CHANGE_REQUEST : appeals
+    POSITION ||--o{ PLACEMENT_CHANGE_REQUEST : targets
+
+    APPLICATION ||--o{ DOCUMENT : evidence
+    PLACEMENT ||--o{ DOCUMENT : evidence
+    PLACEMENT_CHANGE_REQUEST ||--o{ DOCUMENT : evidence
+```
+
+## 3. Logical ERD (keys and cardinalities)
+
+```mermaid
+erDiagram
+    ACCOUNTS_USER {
+        bigint id PK
+        varchar username UK
+        varchar email UK
+        varchar full_name
+        varchar role "STUDENT|COORDINATOR|UIL_ADMIN|ADVISOR|SUPERVISOR"
+        bool is_active
+        bool must_change_password
+        varchar password "Argon2 hash"
+        timestamptz date_joined
+        timestamptz last_login
+    }
+    DEPARTMENTS_DEPARTMENT {
+        bigint id PK
+        varchar name UK
+        varchar code UK
+        bool is_active
+    }
+    DEPARTMENTS_ACADEMICPROGRAM {
+        bigint id PK
+        bigint department_id FK
+        varchar name
+        varchar code UK
+        bool is_active
+    }
+    ACCOUNTS_STUDENT {
+        bigint id PK
+        bigint user_id FK,UK
+        bigint program_id FK
+        varchar student_number UK
+        varchar academic_year
+        varchar eligibility_status "PENDING|ELIGIBLE|INELIGIBLE"
+        text eligibility_note
+        bigint eligibility_verified_by_id FK
+        timestamptz eligibility_verified_at
+    }
+    ACCOUNTS_COORDINATOR {
+        bigint id PK
+        bigint user_id FK,UK
+        bigint department_id FK
+    }
+    ACCOUNTS_ADVISOR {
+        bigint id PK
+        bigint user_id FK,UK
+        bigint department_id FK
+    }
+    COMPANIES_COMPANY {
+        bigint id PK
+        varchar name UK
+        varchar industry
+        varchar location
+        varchar contact_person
+        varchar contact_email
+        varchar contact_phone
+        varchar organization_type
+        bool is_active
+    }
+    ACCOUNTS_SUPERVISOR {
+        bigint id PK
+        bigint user_id FK,UK
+        bigint company_id FK
+        varchar job_title
+    }
+    OPPORTUNITIES_POSITION {
+        bigint id PK
+        bigint company_id FK
+        varchar title
+        text description
+        text requirements
+        smallint duration_weeks
+        smallint year
+        smallint semester
+        smallint slots
+        varchar status "ACTIVE|RETIRED"
+    }
+    APPLICATIONS_APPLICATION {
+        bigint id PK
+        bigint student_id FK
+        bigint position_id FK
+        varchar status "PENDING|APPROVED|REJECTED|PLACED|CANCELLED"
+        timestamptz applied_at
+        bigint reviewed_by_id FK
+        timestamptz reviewed_at
+        text decision_note
+    }
+    PLACEMENTS_PLACEMENT {
+        bigint id PK
+        bigint application_id FK,UK
+        date start_date
+        date end_date
+        varchar status "OFFICIAL|COMPLETED|CANCELLED"
+        date report_deadline
+        bool absence_failure_triggered
+        bigint verified_by_id FK
+        timestamptz verified_at
+        bigint uil_endorsed_by_id FK
+        timestamptz uil_endorsed_at
+        timestamptz cancelled_at
+        text cancellation_reason
+        timestamptz completed_at
+    }
+    PLACEMENTS_ADVISORASSIGNMENT {
+        bigint id PK
+        bigint placement_id FK
+        bigint advisor_id FK
+        bigint assigned_by_id FK
+        timestamptz assigned_at
+        timestamptz ended_at
+        bool is_active
+        text change_reason
+    }
+    LOGBOOKS_LOGENTRY {
+        bigint id PK
+        bigint placement_id FK
+        varchar entry_type "DAILY|WEEKLY"
+        date entry_date
+        numeric hours_worked
+        text activities
+        text issues
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    LOGBOOKS_LOGENTRYFEEDBACK {
+        bigint id PK
+        bigint log_entry_id FK
+        bigint author_id FK
+        text comment
+        timestamptz created_at
+    }
+    LOGBOOKS_ATTENDANCE {
+        bigint id PK
+        bigint placement_id FK
+        date attendance_date
+        varchar status "PRESENT|ABSENT_EXCUSED|ABSENT_UNEXCUSED"
+        numeric hours_worked
+        text remarks
+        bigint recorded_by_id FK
+        bigint classified_by_id FK
+        timestamptz classified_at
+    }
+    EVALUATIONS_MIDTERMEVALUATION {
+        bigint id PK
+        bigint placement_id FK
+        bigint advisor_id FK
+        date evaluation_date
+        text comments
+    }
+    EVALUATIONS_EVALUATIONCRITERION {
+        bigint id PK
+        varchar code UK
+        varchar name
+        text description
+        numeric max_score
+        smallint display_order
+        bool is_active
+    }
+    EVALUATIONS_SUPERVISOREVALUATION {
+        bigint id PK
+        bigint placement_id FK,UK
+        bigint supervisor_id FK
+        varchar status "DRAFT|SUBMITTED"
+        date evaluation_date
+        text comments
+        timestamptz submitted_at
+    }
+    EVALUATIONS_EVALUATIONSCORE {
+        bigint id PK
+        bigint evaluation_id FK
+        bigint criterion_id FK
+        numeric score
+    }
+    REPORTS_FINALREPORT {
+        bigint id PK
+        bigint placement_id FK,UK
+        bigint document_id FK
+        timestamptz submitted_at
+        bool is_late
+        bigint late_acknowledged_by_id FK
+        timestamptz late_acknowledged_at
+    }
+    DEFENSES_DEFENSE {
+        bigint id PK
+        bigint placement_id FK
+        timestamptz scheduled_at
+        varchar venue
+        varchar status "SCHEDULED|COMPLETED|CANCELLED"
+        varchar outcome "PASSED|FAILED"
+        text notes
+        bigint scheduled_by_id FK
+    }
+    GRADING_FINALGRADE {
+        bigint placement_id PK,FK
+        varchar status "PROVISIONAL|PROPOSED|FINALIZED"
+        varchar letter_grade
+        numeric numeric_score
+        text provisional_reason
+        text remarks
+        bigint entered_by_id FK
+        timestamptz entered_at
+        bigint finalized_by_id FK
+        timestamptz finalized_at
+    }
+    DOCUMENTS_DOCUMENT {
+        bigint id PK
+        varchar document_type
+        bigint application_id FK
+        bigint placement_id FK
+        bigint change_request_id FK
+        varchar original_filename
+        varchar file
+        bigint size_bytes
+        varchar sha256
+        bool is_generated
+        bool is_late
+        bigint uploaded_by_id FK
+        timestamptz created_at
+    }
+    DOCUMENTS_COMPLETIONCERTIFICATE {
+        bigint id PK
+        bigint placement_id FK,UK
+        bigint document_id FK
+        varchar certificate_number UK
+        bigint issued_by_id FK
+        timestamptz issued_at
+    }
+    PLACEMENTS_PLACEMENTCHANGEREQUEST {
+        bigint id PK
+        bigint placement_id FK
+        bigint requested_position_id FK
+        text reason
+        varchar status "PENDING|AWAITING_UIL|APPROVED|REJECTED|WITHDRAWN"
+        varchar coordinator_decision "PENDING|APPROVED|REJECTED"
+        bigint coordinator_decided_by_id FK
+        timestamptz coordinator_decided_at
+        text coordinator_note
+        varchar uil_decision "PENDING|APPROVED|REJECTED"
+        bigint uil_decided_by_id FK
+        timestamptz uil_decided_at
+        text uil_note
+    }
+    NOTIFICATIONS_NOTIFICATION {
+        bigint id PK
+        bigint recipient_id FK
+        varchar category
+        varchar title
+        text message
+        varchar link
+        varchar dedupe_key
+        bool is_read
+        timestamptz read_at
+        timestamptz created_at
+    }
+    AUDIT_AUDITLOG {
+        bigint id PK
+        bigint actor_id FK
+        varchar action
+        varchar entity_type
+        varchar entity_id
+        text summary
+        jsonb metadata
+        inet ip_address
+        timestamptz created_at
+    }
+```
+
+All tables also carry `created_at` / `updated_at` where meaningful (omitted above for readability; see data dictionary).
+
+## 4. Unique constraints and conditional constraints
+
+| Table | Constraint | Type | Purpose |
+|---|---|---|---|
+| `accounts_user` | `username` | UNIQUE | FR-01 login identifier |
+| `accounts_user` | `email` | UNIQUE | Contact / unique identity |
+| `accounts_student` | `user_id`, `student_number` | UNIQUE | One profile per user; unique student ID |
+| `accounts_coordinator/advisor/supervisor` | `user_id` | UNIQUE | One profile per user |
+| `departments_department` | `name`, `code` | UNIQUE | Master data integrity |
+| `departments_academicprogram` | `code`; `(department_id, name)` | UNIQUE | Master data integrity |
+| `companies_company` | `Lower(name)` | UNIQUE (functional index) | Prevent duplicate host organizations |
+| `opportunities_position` | `slots >= 1` | CHECK | Valid capacity |
+| `applications_application` | `(student_id, position_id)` WHERE `status IN ('PENDING','APPROVED')` | PARTIAL UNIQUE | Rule 1: no duplicate active application per position (FR-07) |
+| `applications_application` | `(student_id)` WHERE `status IN ('APPROVED','PLACED')` | PARTIAL UNIQUE | Rule 2: at most one reserved/official placement pipeline per student |
+| `placements_placement` | `application_id`; `end_date > start_date` | UNIQUE, CHECK | One placement per application; valid period |
+| `placements_placement` | report deadline if present must be `>= start_date` | CHECK | Data sanity |
+| `placements_advisorassignment` | `(placement_id)` WHERE `is_active = true` | PARTIAL UNIQUE | One active advisor per placement; history rows unlimited |
+| `logbooks_attendance` | `(placement_id, attendance_date)` | UNIQUE | One attendance record per day |
+| `evaluations_supervisorevaluation` | `placement_id` | UNIQUE | One evaluation form per placement |
+| `evaluations_evaluationscore` | `(evaluation_id, criterion_id)` | UNIQUE | One score per criterion |
+| `reports_finalreport` | `placement_id` | UNIQUE | One current final report record per placement |
+| `grading_finalgrade` | `placement_id` (PK) | UNIQUE | 1:1 with placement |
+| `documents_completioncertificate` | `placement_id`; `certificate_number` | UNIQUE | One certificate per placement |
+| `documents_document` | type-specific presence (CHECK) | CHECK | e.g., acceptance letter requires `application_id` and no `placement_id` |
+| `defenses_defense` | `(placement_id)` WHERE `status = 'SCHEDULED'` | PARTIAL UNIQUE | At most one pending defense per placement |
+| `placements_change_request` | `(placement_id)` WHERE `status IN ('PENDING','AWAITING_UIL')` | PARTIAL UNIQUE | One open change appeal per placement |
+| `notifications_notification` | `(recipient_id, dedupe_key)` WHERE `dedupe_key IS NOT NULL` | PARTIAL UNIQUE | Prevent duplicate automated alerts |
+| Enum columns | `status IN (...)` | CHECK | Defense in depth alongside Django `choices` |
+
+Reserved slots for a position are **not stored**; they are computed as `COUNT(applications WHERE position_id = X AND status IN ('APPROVED','PLACED'))` while holding a row lock on the position during approval (avoids a denormalized counter drifting).
+
+## 5. Indexes
+
+| Table | Index | Reason |
+|---|---|---|
+| `accounts_user` | `(role)`, `(is_active)` | Role-scoped admin lists and login checks |
+| `accounts_student` | `(program_id)`, `(eligibility_status)` | Department roster, eligibility filters |
+| `accounts_coordinator/advisor` | `(department_id)` | Department scoping of rosters/assignment |
+| `accounts_supervisor` | `(company_id)` | Company intern lists |
+| `companies_company` | `(is_active, industry)`, `(is_active, location)` | FR-06 filters |
+| `opportunities_position` | `(status, year, semester)`, `(company_id)`, `(status, title)` | Student opportunity search (FR-06) |
+| `applications_application` | `(student_id, status)`, `(position_id, status)`, `(status, applied_at)` | Dashboards, slot counts, review queues |
+| `placements_placement` | `(status, end_date)`, `(status, report_deadline)` | Monitoring, missing-evaluation checks |
+| `placements_advisorassignment` | `(advisor_id, is_active)`, `(placement_id, assigned_at)` | Advisor caseload and history |
+| `logbooks_logentry` | `(placement_id, entry_date)` | Chronological log listing |
+| `logbooks_attendance` | `(placement_id, status)` | Un excused-absence count |
+| `evaluations_supervisorevaluation` | `(supervisor_id, status)` | Supervisor dashboard |
+| `defenses_defense` | `(placement_id, scheduled_at)` | Defense history; future-schedule lookups |
+| `documents_document` | `(document_type)`, `(application_id)`, `(placement_id)`, `(created_at)` | Document listing by owner entity |
+| `notifications_notification` | `(recipient_id, is_read, created_at)` | Unread badge and inbox |
+| `audit_auditlog` | `(entity_type, entity_id)`, `(actor_id, created_at)`, `(created_at)` | Entity history, actor activity, export window |
+
+## 6. 3NF verification (summary)
+
+| Relation | Candidate key(s) | Non-key attributes depend on | 3NF issue addressed |
+|---|---|---|---|
+| `User` | `id`; `username`; `email` | the whole key only | — |
+| `Student` | `id`; `student_number`; `user_id` | no `department_id`: derived through `program_id → AcademicProgram.department_id` | Removed transitive dependency (docx listed Department + Program) |
+| `AcademicProgram` | `id`; `code`; `(department_id, name)` | all attributes describe the program | — |
+| `Coordinator` / `Advisor` | `id`; `user_id` | `department_id` is a direct fact of the faculty profile | — |
+| `Supervisor` | `id`; `user_id` | `company_id` is a direct fact of the company supervisor | — |
+| `Position` | `id` | all attributes describe the position | Reserved count not stored (aggregate) |
+| `Application` | `id`; `(student_id, position_id)` for active rows | status/decision fields describe this application | — |
+| `Placement` | `id`; `application_id` | student/company/title are **not stored**: derived via `application → student` and `application → position → company` | Removed transitive dependencies in docx Placement |
+| `AdvisorAssignment` | `id` | advisor, placement, assignment interval, actor | Advisor history separated from Placement (docx listed AdvisorID on Student/Placement) |
+| `LogEntry` / `Attendance` | `id` | describe one placement event | — |
+| `SupervisorEvaluation` / `EvaluationScore` | `id` / `(evaluation_id, criterion_id)` | repeating scores normalized into child rows | Replaces `Score1…ScoreN` repeating group (1NF) |
+| `FinalReport` | `id`; `placement_id` | document and submission metadata | File metadata kept once in `Document` |
+| `FinalGrade` | `placement_id` | one grade record per placement | — |
+| `Document` | `id` | upload metadata + optional owner FK | File path stored once, referenced by `FinalReport` / `CompletionCertificate` |
+| `Notification` | `id` | describes one message to one recipient | — |
+| `AuditLog` | `id` | immutable event fact | — |
+
+No repeating groups remain; every relation is in 3NF.
+
+## 7. Transactional business operations
+
+Each operation below runs in `transaction.atomic()` and acquires row locks where noted; audit and notification rows are written in the same transaction (notifications that must not be lost are created before commit).
+
+| Operation | Locks / checks | Writes |
+|---|---|---|
+| Submit application | Lock position row (`select_for_update`); position `ACTIVE`; reserved < slots; no APPROVED/PLACED app; no active app for position; student not `INELIGIBLE` | `Application(PENDING)`, notification, audit |
+| Approve application | Lock position + application + student's application set; actor is coordinator of student's department; student `ELIGIBLE`; no other APPROVED/PLACED app; reserved < slots | `Application → APPROVED`, decision fields, slot now reserved by count, audit, notification, request letter Document |
+| Reject application | Lock application; coordinator dept check; must be `PENDING`; reason required | `Application → REJECTED`, audit, notification |
+| Withdraw pending application | Lock application; owning student; `PENDING` only | `Application → CANCELLED`, audit |
+| Upload acceptance letter | Lock application; owning student; status `APPROVED`; file validation | `Document(ACCEPTANCE_LETTER)`, audit, notification to coordinator |
+| Verify acceptance / create placement | Lock application + position; coordinator dept check; acceptance document exists; `APPROVED`; dates valid | `Application → PLACED`, `Placement(OFFICIAL)` (or pending UIL if setting enabled), cancel other PENDING applications, audit, notifications |
+| Assign / reassign advisor | Lock placement + active `AdvisorAssignment` rows; placement `OFFICIAL`; advisor in student's department & active | Close old assignment (`ended_at`, `is_active=False`), insert new active row, audit, notifications |
+| Cancel placement | Lock placement + application; coordinator dept check; status `OFFICIAL` | `Placement → CANCELLED` (+reason), `Application → CANCELLED` (slot released), audit, notifications |
+| Company change request / approval | Lock placement, target position, open request; coordinator then UIL approvals | On final approval: old placement/app `CANCELLED`, new application `PLACED`, new `Placement(OFFICIAL)`, advisor reassignment, documents retained, audit, notifications |
+| Record / edit log entry | Lock none; owning student; placement `OFFICIAL`; today ≤ placement end; entry date inside placement and ≤ today | `LogEntry`, audit, notification to active advisor |
+| Record / edit attendance | Lock placement; owning student; date rules as above; student may set `PRESENT` or `ABSENT_UNEXCUSED` | `Attendance`, recompute absence flag, audit |
+| Classify absence (excused ↔ unexcused) | Lock placement; actor active advisor or dept coordinator; placement `OFFICIAL` | `Attendance.status`, classifier fields, recompute absence flag, audit, notifications on threshold crossing |
+| Submit supervisor evaluation | Lock evaluation + placement; actor supervisor of placement's company; one evaluation per placement; scores validated against active criteria | `SupervisorEvaluation → SUBMITTED`, scores, audit, notifications to advisor + coordinator |
+| Upload final report | Lock final report/placement; owning student; placement `OFFICIAL`; deadline set; PDF validated | `Document(FINAL_REPORT)`, `FinalReport` record/update with `is_late`, audit, notification to advisor/coordinator |
+| Acknowledge late report | Coordinator dept check; report `is_late=True` and not acknowledged | acknowledgement fields, audit |
+| Schedule / complete defense | Lock placement; coordinator dept check; placement `OFFICIAL`; one `SCHEDULED` at a time | `Defense` insert / `COMPLETED` + outcome, audit, notifications |
+| Propose / provisional grade | Lock placement + qualification records; advisor (active assignment) proposes; coordinator/advisor may enter provisional only when supervisor evaluation is missing with reason | `FinalGrade`, audit, notifications |
+| Finalize grade | Lock placement, grade, evaluation, report, defense; coordinator dept check; supervisor evaluation `SUBMITTED`; final report present (late acknowledged if late); defense `COMPLETED` with latest outcome `PASSED`; absence flag inactive; grade not already finalized | `FinalGrade → FINALIZED`, `Placement → COMPLETED`, `CompletionCertificate` + generated PDF `Document`, audit, notifications |
+| Revise finalized grade | Coordinator (or UIL Admin per policy) with reason; lock grade | Grade updated, certificate regenerated, previous values recorded in audit metadata |
+| Audit export | UIL Admin only; filtered query | CSV stream; export action itself audited |
+
+## 8. Deletion and retention policy
+
+- No API endpoint hard-deletes `User`, `Student`, `Placement`, `Application`, `LogEntry`, `Attendance`, `SupervisorEvaluation`, `FinalReport`, `Defense`, `FinalGrade`, `Document`, `AdvisorAssignment`, `CompletionCertificate`, `AuditLog`, or `PlacementChangeRequest`.
+- Accounts: `is_active=False`; master data (companies, positions, departments, programs, criteria): retire/deactivate flags.
+- Accepted documents superseded by a newer upload remain in `Document` marked `superseded_at` / `superseded_by` (see data dictionary); nothing is overwritten on disk.
