@@ -60,6 +60,9 @@ LOCAL_APPS = [
     "apps.audit",
     "apps.students",
     "apps.opportunities",
+    "apps.applications",
+    "apps.placements",
+    "apps.documents",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -202,6 +205,11 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "SORT_OPERATIONS": False,
+    "ENUM_NAME_OVERRIDES": {
+        "PositionStatusEnum": "apps.opportunities.models.Position.Status",
+        "ApplicationStatusEnum": "apps.applications.models.Application.Status",
+        "PlacementStatusEnum": "apps.placements.models.Placement.Status",
+    },
 }
 
 # Internationalization ---------------------------------------------------------

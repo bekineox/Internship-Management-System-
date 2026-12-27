@@ -114,7 +114,7 @@ Same structure as coordinator (`user_id` unique, `department_id` FK PROTECT, tim
 
 CHECK: `duration_weeks > 0`, `year >= 1`, `semester IN (1, 2)`, `slots >= 1`, `status IN ('ACTIVE', 'RETIRED')`.
 Indexes: `(status, year, semester)`, `(status, title)`, FK index on `company_id`.
-Derived (not stored): `reserved_slots` = count of applications with status `APPROVED` or `PLACED`; `available_slots = slots − reserved_slots`. Both are exposed by the API; they equal `0` / `slots` until the Application model is introduced in Milestone 4.
+Derived (not stored): `reserved_slots` = count of `applications_application` rows for the position with status `APPROVED` or `PLACED` (`apps.opportunities.selectors.reserved_slots_for`); `available_slots = slots − reserved_slots`. Both are exposed by the API and recomputed on every read; approve and verification services lock the position row before checking them.
 
 ## 5. `applications`
 
@@ -131,8 +131,14 @@ Derived (not stored): `reserved_slots` = count of applications with status `APPR
 | decision_note | TEXT | no | Default empty; reason for rejection/cancellation |
 | updated_at | TIMESTAMPTZ | no | |
 
-Partial unique indexes: `(student_id, position_id)` WHERE `status IN ('PENDING','APPROVED')`; `(student_id)` WHERE `status IN ('APPROVED','PLACED')`.
-Uploaded acceptance letters are `Document` rows with `document_type='ACCEPTANCE_LETTER'` and `application_id` set (the latest non-superseded row is the current letter).
+CHECK: `application_status_valid` — `status IN ('PENDING', 'APPROVED', 'REJECTED', 'PLACED', 'CANCELLED')`.
+Partial unique constraints: `uniq_active_app_student_pos` on `(student_id, position_id)` WHERE `status IN ('PENDING','APPROVED')`; `uniq_reserved_app_student` on `(student_id)` WHERE `status IN ('APPROVED','PLACED')`.
+Indexes: `(student_id, status)`, `(position_id, status)`, `(status, applied_at)`.
+
+- `PLACED` means the student's placement for this application is official (or, when `REQUIRE_UIL_PLACEMENT_ENDORSEMENT=true`, the UIL office has endorsed it).
+- `CANCELLED` covers student withdrawal (`PENDING`), coordinator release of a reserved slot (`APPROVED`), placement cancellation (`PLACED` or `APPROVED` with a pending-endorsement placement), and automatic cancellation of other `PENDING` applications when a placement becomes official. `reviewed_by`, `reviewed_at` and `decision_note` describe the deciding action; the audit log preserves the prior status.
+- `Application` rows are never deleted and re-application creates a new row (A-24).
+- Uploaded acceptance letters are `Document` rows with `document_type='ACCEPTANCE_LETTER'` and `application_id` set; generated request letters are `Document` rows with `document_type='REQUEST_LETTER'` and `is_generated=True` (latest non-superseded row per application is current).
 
 ## 6. `placements`
 
@@ -143,7 +149,7 @@ Uploaded acceptance letters are `Document` rows with `document_type='ACCEPTANCE_
 | application_id | BIGINT | no | UNIQUE FK → `applications_application` (PROTECT) |
 | start_date | DATE | no | Gregorian |
 | end_date | DATE | no | Gregorian; CHECK `end_date > start_date` |
-| status | VARCHAR(12) | no | `OFFICIAL`, `COMPLETED`, `CANCELLED` |
+| status | VARCHAR(19) | no | `PENDING_ENDORSEMENT`, `OFFICIAL` (default), `COMPLETED`, `CANCELLED` |
 | report_deadline | DATE | yes | CHECK null OR `report_deadline >= start_date` |
 | absence_failure_triggered | BOOLEAN | no | Default FALSE; recomputed on attendance writes |
 | verified_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
@@ -155,7 +161,15 @@ Uploaded acceptance letters are `Document` rows with `document_type='ACCEPTANCE_
 | completed_at | TIMESTAMPTZ | yes | Set when final grade is finalized |
 | created_at / updated_at | TIMESTAMPTZ | no | |
 
-Derived read-only: `student` = `application.student`; `company` = `application.position.company`; `position` = `application.position`.
+CHECK constraints: `placement_dates_valid` (`end_date > start_date`), `placement_report_dl_valid` (`report_deadline IS NULL OR report_deadline >= start_date`), `placement_status_valid` (`status IN ('PENDING_ENDORSEMENT','OFFICIAL','COMPLETED','CANCELLED')`).
+Indexes: `(status, end_date)`, `(status, report_deadline)`.
+
+Derived read-only: `student` = `application.student`; `company` = `application.position.company`; `position` = `application.position`. No student/company columns are stored (C-11, 3NF).
+
+- `PENDING_ENDORSEMENT` is created by acceptance verification only when `REQUIRE_UIL_PLACEMENT_ENDORSEMENT=true`; the linked application stays `APPROVED` until a UIL Admin endorses it (A-30).
+- `OFFICIAL` is created directly by acceptance verification when UIL endorsement is not required (default, C-04) or by UIL endorsement of a pending placement; the linked application is `PLACED`.
+- `CANCELLED` is set by the coordinator (with a required `cancellation_reason`, `cancelled_at`); the linked application becomes `CANCELLED` and its reserved slot is released (A-31).
+- `COMPLETED` is set only when the final grade is finalized (Milestone 7).
 
 ### `placements_advisorassignment`
 | Column | Type | Null | Constraints / Notes |
@@ -311,9 +325,9 @@ Earlier report PDFs remain in `documents_document` with `superseded_at` set.
 | document_type | VARCHAR(24) | no | `REQUEST_LETTER`, `ACCEPTANCE_LETTER`, `APPEAL_DOCUMENT`, `FINAL_REPORT`, `COMPLETION_CERTIFICATE`, `OTHER` |
 | application_id | BIGINT | yes | FK → `applications_application` (PROTECT) |
 | placement_id | BIGINT | yes | FK → `placements_placement` (PROTECT) |
-| change_request_id | BIGINT | yes | FK → `placements_placementchangerequest` (PROTECT) |
-| original_filename | VARCHAR(255) | no | Sanitized basename for display |
-| file | VARCHAR(255) | no | Random relative path under private media root (never exposed as static URL) |
+| change_request_id | BIGINT | yes | FK → `placements_placementchangerequest` (PROTECT); column added with the change-request workflow in Milestone 7 |
+| original_filename | VARCHAR(255) | no | Sanitized basename only, for display/`Content-Disposition` |
+| file | VARCHAR(255) | no | Randomized path `documents/<YYYY>/<MM>/<uuid>.<ext>` under private media root (never exposed as static URL) |
 | content_type | VARCHAR(100) | no | Validated MIME type |
 | size_bytes | BIGINT | no | Validated against limit |
 | sha256 | CHAR(64) | no | Integrity checksum of stored bytes |
@@ -324,7 +338,9 @@ Earlier report PDFs remain in `documents_document` with `superseded_at` set.
 | superseded_by_id | BIGINT | yes | Self FK → `documents_document` (SET_NULL) |
 | created_at | TIMESTAMPTZ | no | |
 
-CHECK: type-appropriate owner (service-validated): acceptance letter requires `application_id`; appeal requires `change_request_id`; final report and certificate require `placement_id`.
+CHECK constraints (database-enforced in Milestone 4): `doc_request_letter_owner` — `REQUEST_LETTER` requires `application_id`, `placement_id IS NULL` and `is_generated = TRUE`; `doc_acceptance_owner` — `ACCEPTANCE_LETTER` requires `application_id` and `placement_id IS NULL`; `doc_placement_owner` — `FINAL_REPORT` / `COMPLETION_CERTIFICATE` require `placement_id`; `document_type_valid` — `document_type IN ('REQUEST_LETTER','ACCEPTANCE_LETTER','APPEAL_DOCUMENT','FINAL_REPORT','COMPLETION_CERTIFICATE','OTHER')`. `APPEAL_DOCUMENT` requires `change_request_id` when that column and workflow arrive in Milestone 7 (service-enforced until then).
+Indexes: `document_type`, `created_at`, FK indexes on `application_id`, `placement_id`; the partial current-document lookup (superseded_at IS NULL) is filtered in selectors.
+Supersession: when a newer `REQUEST_LETTER` is generated or a newer `ACCEPTANCE_LETTER` is uploaded for the same application, the previous current row is kept with `superseded_at` and `superseded_by_id` pointing at the replacement; files are never overwritten on disk.
 
 ### `documents_completioncertificate`
 | Column | Type | Null | Constraints / Notes |

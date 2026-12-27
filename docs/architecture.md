@@ -1,6 +1,6 @@
 # System Architecture — AMU Internship Management System
 
-> Status: **Milestone 1 baseline**. This document records the confirmed stack and architectural decisions. It will be extended in later milestones as each module is implemented.
+> Status: **Milestone 1 baseline, extended through Milestone 4**. This document records the confirmed stack and architectural decisions. It is extended as each module is implemented (documents/downloads in Milestone 4; see `docs/milestone-4-report.md`).
 
 ## 1. Confirmed technology stack
 
@@ -123,7 +123,7 @@ Where the requirements document and the proposal differ, the resolution is recor
 All state changes go through service functions. Full transition tables, guards and side effects are in `docs/requirements/workflows.md` (added with Milestone 4 before those services are coded).
 
 - **Application:** `PENDING → APPROVED | REJECTED`; `PENDING → CANCELLED` (student withdraw); `APPROVED → CANCELLED` (coordinator releases reservation); `APPROVED → PLACED` (acceptance verified); `PLACED → CANCELLED` only when the linked placement is cancelled.
-- **Placement:** `OFFICIAL → COMPLETED`; `OFFICIAL → CANCELLED`. A placement record is created only when the coordinator verifies the company acceptance letter.
+- **Placement:** a record is created only when the coordinator verifies the company acceptance letter. By default it starts `OFFICIAL`; when `REQUIRE_UIL_PLACEMENT_ENDORSEMENT=true` it starts `PENDING_ENDORSEMENT` and becomes `OFFICIAL` on UIL endorsement (C-04, A-30). `PENDING_ENDORSEMENT | OFFICIAL → CANCELLED` (coordinator, reason required, releases the application slot); `OFFICIAL → COMPLETED` in Milestone 7. When a placement becomes `OFFICIAL` the application moves to `PLACED` and the student's other `PENDING` applications are auto-cancelled (C-05).
 - **Advisor assignment:** active row on `AdvisorAssignment`; reassignment closes the current row (`is_active=False`, `ended_at`) and inserts a new one. Historical rows are never deleted.
 - **Attendance failure flag:** recomputed from the count of `ABSENT_UNEXCUSED` days on every attendance write (threshold configurable, default 10 per source documents); crossing the threshold notifies coordinator + advisor and sets the flag, dropping below clears it and is audited.
 - **Final grade:** `PROVISIONAL | PROPOSED | FINALIZED`. Provisional is allowed when the supervisor evaluation is missing; a final grade requires submitted supervisor evaluation, submitted final report, and a recorded defense outcome. Advisor proposes, coordinator finalizes. Finalized grades trigger certificate generation.
@@ -132,9 +132,12 @@ All state changes go through service functions. Full transition tables, guards a
 
 - Uploaded files are stored under a **private media root** that is never exposed as a static URL. Downloads go through `GET /api/documents/{id}/download/`, which authenticates the user, checks object-level access, and streams the file with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 - Upload validation: allowed extensions (`pdf`, `jpg`, `jpeg`, `png`), MIME allow-list, magic-byte signature check, size limit (default 5 MB, environment-configurable), randomized stored filename (UUID + safe extension), SHA-256 checksum recorded.
-- Every generated document is stored as a `Document` row with `is_generated=True`, the generating actor, and an audit entry.
-- **PDFs (ReportLab):** internship request letter, completion certificate/notice. Dates on official documents show **both Ethiopian and Gregorian** formats (rule 16); the database stores Gregorian dates only.
-- **Letterhead caveat:** no official AMU letterhead, seal, logo, or template was supplied in the source documents. Generated PDFs use a clearly labelled text header ("Arba Minch University — Faculty of Computing and Software Engineering") and are marked as placeholder templates pending validation with the UIL office. No official wording, reference-number format, or signature block is invented as policy.
+- Every generated document is stored as a `Document` row with `is_generated=True`, the generating actor, and an audit entry (`document.generated`). Uploaded evidence is stored with `is_generated=False`, `uploaded_by`, `sha256` and validated `content_type`/`size_bytes`; the audit action is `document.uploaded`.
+- **Supersession:** a newer request letter or acceptance letter for the same application is stored as a new `Document` row and the previous current row is marked `superseded_at` / `superseded_by_id`; nothing is overwritten on disk.
+- **Upload validation (Milestone 4, acceptance letters):** extension `pdf`/`jpg`/`jpeg`/`png`, allow-listed MIME type, matching magic-byte signature, non-empty, and ≤ `MAX_UPLOAD_SIZE_MB` (default 5 MB). The original filename is reduced to a basename for display only; stored names are random (`documents/<YYYY>/<MM>/<uuid>.<ext>`).
+- **Download endpoint (Milestone 4):** `GET /api/documents/<id>/download/` is role-scoped in `apps.documents.selectors` (UIL Admin any; Coordinator own-department students; Student own; Advisor assigned placements — empty until Milestone 5; Supervisor none). Missing stored files return `404` rather than a server error. `MEDIA_URL` is never served by URLconf in any environment.
+- **PDFs (ReportLab):** internship request letter implemented in Milestone 4 (`apps/documents/pdf.py`, `REPORTLAB` added to requirements); completion certificate/notice in Milestone 6/7. Dates on official documents show **both Ethiopian and Gregorian** formats (rule 16; `apps/common/ethiopian_date.py`); the database stores Gregorian dates only.
+- **Letterhead caveat:** no official AMU letterhead, seal, logo, or template was supplied in the source documents. Generated PDFs use a clearly labelled text header ("Arba Minch University — Faculty of Computing and Software Engineering") and an explicit placeholder banner, and are marked as placeholder templates pending validation with the UIL office (A-14, A-27). No official wording, reference-number format, or signature block is invented as policy.
 
 ## 7. Ethiopian calendar handling
 

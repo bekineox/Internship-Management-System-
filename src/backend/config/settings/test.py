@@ -6,6 +6,8 @@ PostgreSQL instance), an in-memory SQLite database is used for fast unit tests.
 """
 
 import os
+import tempfile
+from pathlib import Path
 
 import dj_database_url
 
@@ -14,6 +16,9 @@ from .base import *  # noqa: F403
 DEBUG = False
 SECRET_KEY = "test-secret-key-not-for-production-use-only"
 ALLOWED_HOSTS = ["testserver", "localhost", "127.0.0.1"]
+
+# Uploaded/generated documents never touch the repository during tests.
+MEDIA_ROOT = Path(tempfile.gettempdir()) / "amu-ims-test-media"
 
 SESSION_COOKIE_SECURE = False
 CSRF_COOKIE_SECURE = False

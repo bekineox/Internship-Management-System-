@@ -152,7 +152,7 @@ erDiagram
         bigint application_id FK,UK
         date start_date
         date end_date
-        varchar status "OFFICIAL|COMPLETED|CANCELLED"
+        varchar status "PENDING_ENDORSEMENT|OFFICIAL|COMPLETED|CANCELLED"
         date report_deadline
         bool absence_failure_triggered
         bigint verified_by_id FK
@@ -269,14 +269,17 @@ erDiagram
         varchar document_type
         bigint application_id FK
         bigint placement_id FK
-        bigint change_request_id FK
+        bigint change_request_id FK "added in Milestone 7"
         varchar original_filename
         varchar file
+        varchar content_type
         bigint size_bytes
         varchar sha256
         bool is_generated
         bool is_late
         bigint uploaded_by_id FK
+        timestamptz superseded_at
+        bigint superseded_by_id FK
         timestamptz created_at
     }
     DOCUMENTS_COMPLETIONCERTIFICATE {
@@ -345,7 +348,9 @@ All tables also carry `created_at` / `updated_at` where meaningful (omitted abov
 | `applications_application` | `(student_id, position_id)` WHERE `status IN ('PENDING','APPROVED')` | PARTIAL UNIQUE | Rule 1: no duplicate active application per position (FR-07) |
 | `applications_application` | `(student_id)` WHERE `status IN ('APPROVED','PLACED')` | PARTIAL UNIQUE | Rule 2: at most one reserved/official placement pipeline per student |
 | `placements_placement` | `application_id`; `end_date > start_date` | UNIQUE, CHECK | One placement per application; valid period |
+| `placements_placement` | `status IN ('PENDING_ENDORSEMENT','OFFICIAL','COMPLETED','CANCELLED')` | CHECK | Lifecycle defense in depth (A-30) |
 | `placements_placement` | report deadline if present must be `>= start_date` | CHECK | Data sanity |
+| `applications_application` | `status IN ('PENDING','APPROVED','REJECTED','PLACED','CANCELLED')` | CHECK | Lifecycle defense in depth |
 | `placements_advisorassignment` | `(placement_id)` WHERE `is_active = true` | PARTIAL UNIQUE | One active advisor per placement; history rows unlimited |
 | `logbooks_attendance` | `(placement_id, attendance_date)` | UNIQUE | One attendance record per day |
 | `evaluations_supervisorevaluation` | `placement_id` | UNIQUE | One evaluation form per placement |
@@ -353,7 +358,7 @@ All tables also carry `created_at` / `updated_at` where meaningful (omitted abov
 | `reports_finalreport` | `placement_id` | UNIQUE | One current final report record per placement |
 | `grading_finalgrade` | `placement_id` (PK) | UNIQUE | 1:1 with placement |
 | `documents_completioncertificate` | `placement_id`; `certificate_number` | UNIQUE | One certificate per placement |
-| `documents_document` | type-specific presence (CHECK) | CHECK | e.g., acceptance letter requires `application_id` and no `placement_id` |
+| `documents_document` | `doc_request_letter_owner`, `doc_acceptance_owner`, `doc_placement_owner`, `document_type_valid` | CHECK | Request letter: generated + `application_id` only; acceptance letter: `application_id` only; final report/certificate: `placement_id` required; valid type enum |
 | `defenses_defense` | `(placement_id)` WHERE `status = 'SCHEDULED'` | PARTIAL UNIQUE | At most one pending defense per placement |
 | `placements_change_request` | `(placement_id)` WHERE `status IN ('PENDING','AWAITING_UIL')` | PARTIAL UNIQUE | One open change appeal per placement |
 | `notifications_notification` | `(recipient_id, dedupe_key)` WHERE `dedupe_key IS NOT NULL` | PARTIAL UNIQUE | Prevent duplicate automated alerts |
@@ -413,14 +418,17 @@ Each operation below runs in `transaction.atomic()` and acquires row locks where
 |---|---|---|
 | Create / update / retire / activate position | Lock position row on update/transition; actor UIL Admin; company active for create and activation; slots >= reserved | `Position`, audit |
 | Verify / reclassify eligibility | Lock student row (`select_for_update`); actor coordinator of student's department; active student; target status differs | `Student` eligibility/verifier fields, audit, notification |
-| Submit application | Lock position row (`select_for_update`); position `ACTIVE`; company active; deadline not passed (A-21); reserved < slots; no APPROVED/PLACED app; no active app for position; student not `INELIGIBLE` | `Application(PENDING)`, notification, audit |
-| Approve application | Lock position + application + student's application set; actor is coordinator of student's department; student `ELIGIBLE`; no other APPROVED/PLACED app; reserved < slots | `Application → APPROVED`, decision fields, slot now reserved by count, audit, notification, request letter Document |
+| Submit application | Lock position + student row (`select_for_update(of=("self",))`); position `ACTIVE` and company active else 404; deadline not passed in `Africa/Addis_Ababa` (`today <= application_deadline`, A-21/A-26); reserved < slots; no APPROVED/PLACED app; no active app for position; student not `INELIGIBLE` (A-25) | `Application(PENDING)`, notification to student + active department coordinators, audit |
+| Approve application | Lock application → position → student row; actor is coordinator of student's department (other dept 404); active account; student `ELIGIBLE`; position ACTIVE + company active; no other APPROVED/PLACED app; reserved < slots | `Application → APPROVED`, decision fields, request letter `Document(REQUEST_LETTER, is_generated=True)` superseding prior, audit `document.generated` + `application.approved`, notification |
 | Reject application | Lock application; coordinator dept check; must be `PENDING`; reason required | `Application → REJECTED`, audit, notification |
-| Withdraw pending application | Lock application; owning student; `PENDING` only | `Application → CANCELLED`, audit |
-| Upload acceptance letter | Lock application; owning student; status `APPROVED`; file validation | `Document(ACCEPTANCE_LETTER)`, audit, notification to coordinator |
-| Verify acceptance / create placement | Lock application + position; coordinator dept check; acceptance document exists; `APPROVED`; dates valid | `Application → PLACED`, `Placement(OFFICIAL)` (or pending UIL if setting enabled), cancel other PENDING applications, audit, notifications |
+| Withdraw pending application | Lock application; owning student; `PENDING` only | `Application → CANCELLED` (note "Withdrawn by student."), audit |
+| Release approved application (`POST /api/applications/<id>/cancel/`) | Lock application; coordinator dept check; `APPROVED`; no placement record exists (cancel the placement instead); reason required | `Application → CANCELLED`, decision fields, reserved slot released, audit `application.cancelled`, notification |
+| Regenerate request letter (`POST /api/applications/<id>/request-letter/`) | Coordinator dept check; application `APPROVED` or `PLACED` | New `Document(REQUEST_LETTER, is_generated=True)`, previous current letter superseded, audit `document.generated` |
+| Upload acceptance letter | Lock application; owning student; status `APPROVED` and no placement record; file validation (extension/MIME/magic/size) | `Document(ACCEPTANCE_LETTER)` under private randomized path with SHA-256; previous current letter superseded; audit `document.uploaded`, notification to active department coordinators |
+| Verify acceptance / create placement | Lock application → position → student row; coordinator dept check; no existing placement; current acceptance letter exists; dates `end_date > start_date` (A-29) | If UIL endorsement not required (default C-04): `Placement(OFFICIAL)` + `Application → PLACED` + other PENDING applications auto-cancelled (audited each) + notification. If `REQUIRE_UIL_PLACEMENT_ENDORSEMENT=true`: `Placement(PENDING_ENDORSEMENT)`, application stays `APPROVED`, notification to student + active UIL admins. Audit `placement.created` |
+| Endorse placement (`POST /api/placements/<id>/endorse/`) | UIL Admin; lock placement → application; `PENDING_ENDORSEMENT` → `OFFICIAL` + `Application → PLACED` + auto-cancel other PENDING apps; `OFFICIAL` without endorsement records endorsement fields only (A-30) | Endorsement fields, status/application updates, audit `placement.endorsed`, notification |
 | Assign / reassign advisor | Lock placement + active `AdvisorAssignment` rows; placement `OFFICIAL`; advisor in student's department & active | Close old assignment (`ended_at`, `is_active=False`), insert new active row, audit, notifications |
-| Cancel placement | Lock placement + application; coordinator dept check; status `OFFICIAL` | `Placement → CANCELLED` (+reason), `Application → CANCELLED` (slot released), audit, notifications |
+| Cancel placement | Lock placement → application; coordinator dept check; status `OFFICIAL` or `PENDING_ENDORSEMENT`; reason required (A-31) | `Placement → CANCELLED` (+`cancelled_at`, `cancellation_reason`), `Application → CANCELLED` (slot released), audit `placement.cancelled`, notification |
 | Company change request / approval | Lock placement, target position, open request; coordinator then UIL approvals | On final approval: old placement/app `CANCELLED`, new application `PLACED`, new `Placement(OFFICIAL)`, advisor reassignment, documents retained, audit, notifications |
 | Record / edit log entry | Lock none; owning student; placement `OFFICIAL`; today ≤ placement end; entry date inside placement and ≤ today | `LogEntry`, audit, notification to active advisor |
 | Record / edit attendance | Lock placement; owning student; date rules as above; student may set `PRESENT` or `ABSENT_UNEXCUSED` | `Attendance`, recompute absence flag, audit |

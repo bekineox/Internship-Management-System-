@@ -11,11 +11,14 @@ from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
 from apps.accounts.urls import auth_urlpatterns, user_urlpatterns
+from apps.applications.urls import application_urlpatterns
 from apps.common.views import spa_index
 from apps.companies.urls import company_urlpatterns
 from apps.departments.urls import department_urlpatterns
+from apps.documents.urls import document_urlpatterns
 from apps.notifications.urls import notification_urlpatterns
 from apps.opportunities.urls import position_urlpatterns
+from apps.placements.urls import placement_urlpatterns
 from apps.students.urls import student_urlpatterns
 
 urlpatterns = [
@@ -28,6 +31,9 @@ urlpatterns = [
     path("api/", include(notification_urlpatterns)),
     path("api/", include(position_urlpatterns)),
     path("api/", include(student_urlpatterns)),
+    path("api/", include(application_urlpatterns)),
+    path("api/", include(placement_urlpatterns)),
+    path("api/", include(document_urlpatterns)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),

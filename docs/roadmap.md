@@ -9,8 +9,8 @@ Development follows the ten milestones from the project brief, one at a time. A 
 | 1 | Architecture, repository setup, database design, Docker, CI foundation | **Complete** (verified, see milestone 1 report) |
 | 2 | Custom user model, session auth, five roles, RBAC | **Complete** (verified, see milestone 2 report) |
 | 3 | Departments, students, companies, opportunities, eligibility | **Complete** (verified, see milestone 3 report) |
-| 4 | Applications, coordinator approvals, official letters, placement confirmation | **Next** |
-| 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | Planned |
+| 4 | Applications, coordinator approvals, official letters, placement confirmation | **Complete** (verified, see milestone 4 report) |
+| 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Next** |
 | 6 | Supervisor evaluations, advisor feedback, final reports, documents | Planned |
 | 7 | Defense scheduling, final grading, completion certificates | Planned |
 | 8 | Frontend integration, reporting, dashboards | Planned |
@@ -53,10 +53,21 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - Database CHECK constraints for `Position` and `Student.eligibility_status` plus the notification partial unique dedupe constraint; verified locally on SQLite and in CI on PostgreSQL 16.
 - OpenAPI documentation for all 16 new paths (`spectacular --validate` clean); 76 new backend tests (124 total, 97% app coverage); assumptions A-21/A-22/A-23 recorded in the conflict register; verification details in `docs/milestone-3-report.md`.
 
-## Milestone 4 — next scope
+## Milestone 4 — delivered scope (verified)
 
-- Student applications (FR-07) against active positions of active companies, enforcing `application_deadline`, slot availability, one active application per position, one approved/placed internship per student, and eligibility.
-- Department Coordinator review/approve/reject (FR-08) with reserved-slot locking, auto-cancellation of other pending applications on official placement, and notifications/audit.
-- Official request letters, scanned company acceptance letters, and placement confirmation (C-04, A-22 follow-ups).
-- Replace the Milestone 3 `reserved_slots_for` fallback with the real `Application` model query and keep position slot guards transactionally consistent.
+- `Application` model with statuses `PENDING/APPROVED/REJECTED/PLACED/CANCELLED`, CHECK constraint, partial unique constraints (one active application per student+position; one APPROVED/PLACED application per student) and workflow indexes; `reserved_slots_for` now queries real `Application` rows.
+- Student application submission (FR-07) with role/scope 404s, deadline enforcement in `Africa/Addis_Ababa` (`today <= application_deadline`, A-21/A-26), slot capacity, duplicate/approved/placed guards, `INELIGIBLE` block (A-25), withdrawal, and re-application as a new row after rejection/cancellation (A-24).
+- Department Coordinator review (FR-08): approve (with request-letter generation, slot/eligibility/account/position/company guards), reject with required reason, release an approved application (`POST /api/applications/<id>/cancel/`, blocked once a placement exists), regenerate request letter (`POST /api/applications/<id>/request-letter/`); auto-cancel of other `PENDING` applications when a placement becomes official (C-05).
+- Official request-letter PDF built with ReportLab (`apps/documents/pdf.py`): neutral AMU FCSE text header, explicit placeholder-template banner, student/company/position/duration details, placeholder signature block, and dual Gregorian/Ethiopian generation dates via `apps/common/ethiopian_date.py` (A-14, A-27).
+- Scanned acceptance-letter upload (`multipart file`) with extension, MIME, magic-byte, non-empty and size validation; randomized private storage path; SHA-256 recorded; supersession of prior letters (A-28).
+- Acceptance verification by the Coordinator creates a `Placement(OFFICIAL)` and places the application, or `Placement(PENDING_ENDORSEMENT)` when `REQUIRE_UIL_PLACEMENT_ENDORSEMENT=true` (C-04, A-29, A-30); UIL Admin endorsement (`POST /api/placements/<id>/endorse/`) promotes a pending placement and records optional endorsement on official placements; placement cancellation with reason releases the reserved slot and cancels the application (A-31); placement list/detail scoping and filters.
+- Private document download (`GET /api/documents/<id>/download/`) with role scoping, `404` for out-of-scope/missing files, attachment disposition, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`; no static media route.
+- Audit events (`application.*`, `placement.*`, `document.*`) and in-app notifications for every workflow transition; OpenAPI documentation validated with `spectacular --validate`; 50 new backend tests (174 total, 97% app coverage); assumptions A-21, A-24…A-32 recorded in the conflict register and workflow reference added in `docs/requirements/workflows.md`; verification details in `docs/milestone-4-report.md`.
+
+## Milestone 5 — next scope
+
+- Advisor assignment and reassignment history (`AdvisorAssignment`: active row per placement, close old row, audit, notifications) and advisor-scoped access to assigned placements/documents (FR-11).
+- Daily/weekly logbook entries with advisor feedback and edit rules (FR-12, A-11/C-02).
+- Attendance recording, absence classification (student, advisor, coordinator), and the unexcused-absence threshold flag on placements with notifications.
+- Supervisor read-only log summary for own-company interns (C-03) and absence/threshold notifications.
 - Tests, OpenAPI documentation, and PostgreSQL verification in CI.
