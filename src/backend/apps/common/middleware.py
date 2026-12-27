@@ -21,8 +21,8 @@ PASSWORD_CHANGE_ALLOWED_PATHS = frozenset(
 class PasswordChangeGateMiddleware:
     """Enforce FR-01: a user issued a temporary password must change it before doing anything else.
 
-    The check is defensive (`getattr`) so it stays inert until the custom user model
-    provides `must_change_password` in Milestone 2.
+    Only the identity, login/logout, password-change, health, and API-documentation endpoints
+    stay reachable until `must_change_password` is cleared by the change-password endpoint.
     """
 
     def __init__(self, get_response):
