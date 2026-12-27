@@ -2,6 +2,7 @@
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 from apps.common.models import TimeStampedModel
 
@@ -88,3 +89,63 @@ class Placement(TimeStampedModel):
     @property
     def company(self):
         return self.application.position.company
+
+
+class AdvisorAssignment(models.Model):
+    """Advisor assignment history row for a placement (FR-11, FR-13, A-33).
+
+    One active row per placement is enforced by a partial unique constraint; reassignment
+    closes the current row and inserts a new one. Historical rows are never deleted.
+    """
+
+    placement = models.ForeignKey(
+        Placement,
+        on_delete=models.PROTECT,
+        related_name="advisor_assignments",
+    )
+    advisor = models.ForeignKey(
+        "accounts.Advisor",
+        on_delete=models.PROTECT,
+        related_name="assignments",
+    )
+    assigned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="advisor_assignments_made",
+    )
+    assigned_at = models.DateTimeField(default=timezone.now)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    change_reason = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-assigned_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["advisor", "is_active"],
+                name="advisor_assign_active_idx",
+            ),
+            models.Index(
+                fields=["placement", "assigned_at"],
+                name="advisor_assign_hist_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["placement"],
+                condition=models.Q(is_active=True),
+                name="uniq_active_advisor_assignment",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(is_active=True, ended_at__isnull=True)
+                    | models.Q(is_active=False, ended_at__isnull=False)
+                ),
+                name="advisor_assignment_state_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Placement #{self.placement_id} — advisor #{self.advisor_id}"

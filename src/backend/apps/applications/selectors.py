@@ -23,10 +23,10 @@ def application_queryset():
 
 
 def applications_visible_to(actor):
-    """UIL Admin: all; Coordinator: own department; Student: own; Advisor: none yet.
+    """UIL Admin: all; Coordinator: own department; Student: own; Advisor: assigned.
 
-    Advisor visibility of applications for assigned placements arrives with advisor
-    assignments (Milestone 5). Supervisors have no application access.
+    Advisors see applications whose placement has an advisor assignment row (active or
+    historical) for their advisor profile (A-33). Supervisors have no application access.
     """
     queryset = application_queryset()
     role = getattr(actor, "role", None)
@@ -41,8 +41,12 @@ def applications_visible_to(actor):
     if role == User.Role.STUDENT:
         return queryset.filter(student__user_id=actor.pk)
     if role == User.Role.ADVISOR:
-        # Advisor access is limited to assigned placements (Milestone 5); none exist yet.
-        return queryset.none()
+        advisor = get_profile(actor, "advisor_profile")
+        if advisor is None:
+            return queryset.none()
+        return queryset.filter(
+            placement__advisor_assignments__advisor_id=advisor.pk
+        ).distinct()
     raise PermissionDenied("You do not have permission to access applications.")
 
 

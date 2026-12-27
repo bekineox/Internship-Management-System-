@@ -1,4 +1,4 @@
-"""Placement workflow services: endorsement and cancellation (C-04, A-30..A-32)."""
+"""Placement workflow services: endorsement, cancellation, advisor assignment (C-04, A-30..A-33)."""
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
-from apps.accounts.models import User
+from apps.accounts.models import Advisor, User
 from apps.accounts.selectors import get_profile
 from apps.applications.models import Application
 from apps.applications.services import auto_cancel_pending_applications
@@ -15,7 +15,7 @@ from apps.notifications.models import Notification
 from apps.notifications.services import notify
 from apps.opportunities.selectors import reserved_slots_for
 
-from .models import Placement
+from .models import AdvisorAssignment, Placement
 
 PENDING_ENDORSEMENT = Placement.Status.PENDING_ENDORSEMENT
 OFFICIAL = Placement.Status.OFFICIAL
@@ -241,6 +241,18 @@ def cancel_placement(actor, placement_id, *, reason, request=None) -> Placement:
         student = application.student
         reserved_before = reserved_slots_for(position)
 
+        active_assignments = list(
+            AdvisorAssignment.objects.select_for_update(of=("self",)).filter(
+                placement=placement, is_active=True
+            )
+        )
+        ended_assignment_ids = []
+        for assignment in active_assignments:
+            assignment.is_active = False
+            assignment.ended_at = now
+            assignment.save(update_fields=["is_active", "ended_at"])
+            ended_assignment_ids.append(assignment.pk)
+
         placement.status = CANCELLED
         placement.cancelled_at = now
         placement.cancellation_reason = cleaned_reason
@@ -287,6 +299,7 @@ def cancel_placement(actor, placement_id, *, reason, request=None) -> Placement:
                 "reserved_slots_before": reserved_before,
                 "reserved_slots_after": reserved_after,
                 "slots": position.slots,
+                "ended_advisor_assignment_ids": ended_assignment_ids,
             },
             request=request,
         )
@@ -297,6 +310,144 @@ def cancel_placement(actor, placement_id, *, reason, request=None) -> Placement:
             message=(
                 f"Your placement for {position.title} at {position.company.name} was "
                 f"cancelled. Reason: {cleaned_reason}. You may apply to other positions."
+            ),
+        )
+    return placement
+
+
+def assign_advisor(actor, placement_id, *, advisor_id, reason="", request=None) -> Placement:
+    """Assign or reassign the academic advisor for an OFFICIAL placement (A-33).
+
+    Reassignment requires a non-empty reason, closes the current active row and inserts
+    a new active row; history rows are preserved.
+    """
+    coordinator = _require_coordinator(actor)
+    cleaned_reason = (reason or "").strip()
+    with transaction.atomic():
+        placement = _lock_placement_for_coordinator(coordinator, placement_id)
+        if placement.status != OFFICIAL:
+            raise DRFValidationError(
+                {
+                    "status": [
+                        "An advisor can only be assigned to an official placement "
+                        f"(current status: {placement.status})."
+                    ]
+                }
+            )
+        advisor = (
+            Advisor.objects.select_for_update(of=("self",))
+            .select_related("user", "department")
+            .filter(pk=advisor_id, department_id=coordinator.department_id)
+            .first()
+        )
+        if advisor is None or not advisor.user.is_active:
+            raise DRFValidationError(
+                {
+                    "advisor": [
+                        "Select an active advisor from the student's department."
+                    ]
+                }
+            )
+
+        active = (
+            AdvisorAssignment.objects.select_for_update(of=("self",))
+            .select_related("advisor__user")
+            .filter(placement=placement, is_active=True)
+            .first()
+        )
+        if active is not None and active.advisor_id == advisor.pk:
+            raise DRFValidationError(
+                {"advisor": ["This advisor is already assigned to the placement."]}
+            )
+        if active is not None and not cleaned_reason:
+            raise DRFValidationError(
+                {"reason": ["A reason is required to reassign an advisor."]}
+            )
+
+        now = timezone.now()
+        previous_advisor_id = None
+        previous_assignment_id = None
+        if active is not None:
+            previous_advisor_id = active.advisor_id
+            previous_assignment_id = active.pk
+            active.is_active = False
+            active.ended_at = now
+            active.save(update_fields=["is_active", "ended_at"])
+
+        assignment = AdvisorAssignment.objects.create(
+            placement=placement,
+            advisor=advisor,
+            assigned_by=actor,
+            assigned_at=now,
+            is_active=True,
+            change_reason=cleaned_reason,
+        )
+        application = placement.application
+        student = application.student
+        position = application.position
+        company = position.company
+        reassigned = active is not None
+
+        record_audit(
+            actor=actor,
+            action="placement.advisor_assigned",
+            entity_type="placements.Placement",
+            entity_id=placement.pk,
+            summary=(
+                f"{'Reassigned' if reassigned else 'Assigned'} academic advisor "
+                f"{advisor.user.full_name} to placement #{placement.pk}."
+            ),
+            metadata={
+                "placement_id": placement.pk,
+                "assignment_id": assignment.pk,
+                "student_id": student.pk,
+                "student_number": student.student_number,
+                "advisor_id": advisor.pk,
+                "advisor_user_id": advisor.user_id,
+                "advisor_name": advisor.user.full_name,
+                "previous_advisor_id": previous_advisor_id,
+                "previous_assignment_id": previous_assignment_id,
+                "reassigned": reassigned,
+                "reason": cleaned_reason,
+            },
+            request=request,
+        )
+
+        advisor_notice_title = (
+            "Internship advisee reassigned to you"
+            if reassigned
+            else "New internship advisee assigned"
+        )
+        notify(
+            recipient=advisor.user,
+            category=Notification.Category.PLACEMENT,
+            title=advisor_notice_title,
+            message=(
+                f"You are now the academic advisor for {student.user.full_name} "
+                f"({student.student_number}) during the internship for {position.title} "
+                f"at {company.name} ({placement.start_date} to {placement.end_date})."
+            ),
+        )
+        if active is not None and active.advisor.user.is_active:
+            notify(
+                recipient=active.advisor.user,
+                category=Notification.Category.PLACEMENT,
+                title="Internship advisee reassigned",
+                message=(
+                    f"{student.user.full_name} ({student.student_number}) has been "
+                    "reassigned to another academic advisor. Historical logbooks and "
+                    "records remain available to view."
+                ),
+            )
+        notify(
+            recipient=student.user,
+            category=Notification.Category.PLACEMENT,
+            title=(
+                "Academic advisor changed" if reassigned else "Academic advisor assigned"
+            ),
+            message=(
+                f"Your academic advisor is now {advisor.user.full_name}. "
+                "Share logbook updates and raise any internship issues with them."
             ),
         )
     return placement
