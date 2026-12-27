@@ -12,12 +12,22 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, Spec
 
 from apps.accounts.urls import auth_urlpatterns, user_urlpatterns
 from apps.common.views import spa_index
+from apps.companies.urls import company_urlpatterns
+from apps.departments.urls import department_urlpatterns
+from apps.notifications.urls import notification_urlpatterns
+from apps.opportunities.urls import position_urlpatterns
+from apps.students.urls import student_urlpatterns
 
 urlpatterns = [
     path("django-admin/", admin.site.urls),
     path("api/", include("apps.common.urls")),
     path("api/auth/", include(auth_urlpatterns)),
     path("api/", include(user_urlpatterns)),
+    path("api/", include(department_urlpatterns)),
+    path("api/", include(company_urlpatterns)),
+    path("api/", include(notification_urlpatterns)),
+    path("api/", include(position_urlpatterns)),
+    path("api/", include(student_urlpatterns)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
