@@ -160,6 +160,12 @@ Working directory: `src/backend`, interpreter `.venv` (Python 3.14.7), test sett
 | Migration apply | `python manage.py migrate --settings=config.settings.test` | Fresh database applied `accounts.0002_student_student_eligibility_valid`, `notifications.0001_initial`, `opportunities.0001_initial` and all dependencies cleanly |
 | OpenAPI schema | `python manage.py spectacular --validate --settings=config.settings.test --file ...` | exit 0, no warnings, 0 errors |
 
+### CI verification on PostgreSQL 16 (GitHub Actions, PR #9)
+
+The first CI run on this branch failed the `Backend` job on PostgreSQL while all 124 tests passed locally on SQLite: `select_for_update()` combined with `select_related()` made PostgreSQL lock the joined `companies`/`users`/`programs`/`departments` tables, and the nullable outer joins raised `FOR UPDATE cannot be applied to the nullable side of an outer join`. Committed fix `f3d4a23` scopes the row locks to the locked model's own table with `select_for_update(of=("self",))` in `apps/opportunities/services.py` (update, retire, activate) and `apps/students/services.py` (eligibility verification). Row-level serialization of the position/student record is preserved; related rows are read, not locked.
+
+Result of the CI run on `f3d4a23` (run 52122893067): `Backend` **success** (PostgreSQL 16 service, Ruff, Django check, OpenAPI validation, full pytest suite), `Frontend` **success**, `Docker` **success**.
+
 Test breakdown: **124 total = 48 existing + 76 new** tests:
 
 | Area | Tests | Highlights |
