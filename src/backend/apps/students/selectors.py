@@ -59,7 +59,7 @@ def filter_students(
     if department is not None:
         queryset = queryset.filter(program__department_id=department)
     if academic_year:
-        queryset = queryset.filter(academic_year=academic_year)
+        queryset = queryset.filter(academic_year__icontains=academic_year)
     if is_active is not None:
         queryset = queryset.filter(user__is_active=is_active)
     if search:

@@ -120,7 +120,7 @@ class CompanyDetailView(APIView):
     )
     def patch(self, request, pk):
         company = get_visible_company(request.user, pk)
-        serializer = CompanySerializer(data=request.data, partial=True)
+        serializer = CompanySerializer(instance=company, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         company = update_company(
             request.user, company, serializer.validated_data, request=request

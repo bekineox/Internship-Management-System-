@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.pagination import StandardPagination
+from apps.common.query import parse_bool_param
 
 from .models import Notification
 from .selectors import (
@@ -44,17 +45,7 @@ class NotificationListView(APIView):
     def get(self, request):
         queryset = notifications_visible_to(request.user)
 
-        is_read = None
-        raw_is_read = request.query_params.get("is_read")
-        if raw_is_read is not None:
-            lowered = raw_is_read.strip().lower()
-            if lowered in {"true", "1"}:
-                is_read = True
-            elif lowered in {"false", "0"}:
-                is_read = False
-            else:
-                raise ValidationError({"is_read": ["Use true or false."]})
-
+        is_read = parse_bool_param(request.query_params, "is_read")
         category = (request.query_params.get("category") or "").strip() or None
         if category and category not in Notification.Category.values:
             raise ValidationError({"category": ["Select a valid category."]})

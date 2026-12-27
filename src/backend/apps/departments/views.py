@@ -100,7 +100,9 @@ class DepartmentDetailView(APIView):
     )
     def patch(self, request, pk):
         department = get_visible_department(request.user, pk)
-        serializer = DepartmentSerializer(data=request.data, partial=True)
+        serializer = DepartmentSerializer(
+            instance=department, data=request.data, partial=True
+        )
         serializer.is_valid(raise_exception=True)
         department = update_department(
             request.user, department, serializer.validated_data, request=request
@@ -189,7 +191,9 @@ class ProgramDetailView(APIView):
     )
     def patch(self, request, pk):
         program = get_visible_program(request.user, pk)
-        serializer = AcademicProgramSerializer(data=request.data, partial=True)
+        serializer = AcademicProgramSerializer(
+            instance=program, data=request.data, partial=True
+        )
         serializer.is_valid(raise_exception=True)
         program = update_program(
             request.user, program, serializer.validated_data, request=request

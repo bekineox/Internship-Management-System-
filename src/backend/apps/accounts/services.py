@@ -363,7 +363,11 @@ def update_user_account(actor, target, data: dict, request=None) -> User:
         if profile_fields:
             supervisor = get_profile(target, "supervisor_profile")
             for field in profile_fields:
-                setattr(supervisor, field, changes[field]["to"])
+                if field == "company":
+                    # `changes` stores the FK id for the audit metadata.
+                    supervisor.company_id = changes["company"]["to"]
+                else:
+                    setattr(supervisor, field, changes[field]["to"])
             supervisor.save(update_fields=[*profile_fields, "updated_at"])
 
         if "is_active" in changes:
