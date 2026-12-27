@@ -53,6 +53,10 @@ THIRD_PARTY_APPS = [
 
 LOCAL_APPS = [
     "apps.common",
+    "apps.departments",
+    "apps.companies",
+    "apps.accounts",
+    "apps.audit",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -104,6 +108,9 @@ if DATABASE_URL:
 
 # Authentication ---------------------------------------------------------------
 
+# Custom user model with five roles. It is the first project model created by migration.
+AUTH_USER_MODEL = "accounts.User"
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
@@ -135,6 +142,15 @@ CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
 CSRF_FAILURE_VIEW = "apps.common.views.csrf_failure"
+
+# Cache (used by DRF login throttling). Production should configure a shared cache
+# backend (e.g., Redis or Memcached) so limits apply across Gunicorn workers.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "amu-ims-cache",
+    }
+}
 
 # CORS -------------------------------------------------------------------------
 
