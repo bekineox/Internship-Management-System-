@@ -3,9 +3,8 @@
 #   Copy .env.example to .env and fill in values.
 #   docker compose up --build
 #
-# Note (Milestone 1): the backend starts without running migrations because the custom
-# user model migration does not exist yet. Milestone 2 updates the backend command to
-# run `migrate` once accounts.0001 is in place.
+# The backend applies migrations (custom user model exists since Milestone 2) and then
+# starts the Django development server.
 
 name: amu-ims
 
@@ -33,7 +32,10 @@ services:
       context: .
       dockerfile: Dockerfile
       target: backend-dev
-    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    command:
+      - sh
+      - -c
+      - python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.dev
       DJANGO_DEBUG: "true"
