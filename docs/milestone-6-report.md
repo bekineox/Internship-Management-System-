@@ -123,7 +123,7 @@ Working directory: `src/backend`, interpreter `.venv` (Python 3.14.7), test sett
 
 ### CI verification on PostgreSQL 16 (GitHub Actions, PR #15)
 
-Pending at the time this report was first written; results will be recorded after the PR's CI run completes. The workflow runs the same backend suite against PostgreSQL 16 via `TEST_DATABASE_URL` along with Ruff, Django check, migration drift and OpenAPI validation, plus the unchanged Frontend and Docker jobs.
+Workflow run [`52179538400`](https://github.com/bekineox/Internship-Management-System-/actions/runs/52179538400) on head `75eda63` (docs-first assumptions, implementation, case-insensitive seed fix, docs/report): `Backend` **success** (PostgreSQL 16 service via `TEST_DATABASE_URL`, Ruff, Django check, migration drift, OpenAPI validation, full pytest suite with coverage), `Frontend` **success**, `Docker` **success**. The later report-verification commit is documentation-only and re-runs CI on the PR.
 
 Test breakdown: **215 total = 202 previous + 13 new** tests:
 
