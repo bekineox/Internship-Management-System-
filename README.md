@@ -4,7 +4,7 @@ Web-based Internship Management System for **Arba Minch University (AMU), Facult
 
 The system manages the complete internship workflow: eligibility verification → opportunity discovery → application → coordinator review → request letter → company acceptance → placement verification → advisor assignment → logbooks & attendance → supervisor evaluation → final report → defense → final grading → completion certificate.
 
-> **Status: Milestone 1 — Foundation.** Architecture, database design, Django/React scaffolding, Docker assets, and CI pipeline are in place. Authentication and business modules are implemented incrementally in Milestones 2–10 (see [`docs/roadmap.md`](docs/roadmap.md)).
+> **Status: Milestones 1–2 complete.** Foundation (architecture, database design, Django/React scaffolding, Docker assets, CI) and identity (custom user model, session authentication, five roles, RBAC, first-login password gate, audit trail) are implemented and verified. Business modules are implemented incrementally in Milestones 3–10 (see [`docs/roadmap.md`](docs/roadmap.md)).
 
 ## Source requirements
 
@@ -19,7 +19,7 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 
 | Area | Technology |
 |---|---|
-| Frontend | React (JavaScript only — no TypeScript), Vite, React Router, Axios, Bootstrap 5 + CSS design tokens, React Context API (auth, Milestone 2) |
+| Frontend | React (JavaScript only — no TypeScript), Vite, React Router, Axios, Bootstrap 5 + CSS design tokens, React Context API (auth screens from Milestone 8) |
 | Backend | Python 3.13+, Django 5.2 LTS, Django REST Framework, Django session authentication, custom RBAC, Argon2 |
 | Database | PostgreSQL 16+, Django ORM, Django migrations |
 | API docs | OpenAPI 3 + Swagger UI via `drf-spectacular` (`/api/schema/`, `/api/docs/`) |
@@ -37,10 +37,12 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 │   ├── architecture.md
 │   ├── roadmap.md
 │   ├── milestone-1-report.md
+│   ├── milestone-2-report.md
 │   ├── requirements/conflict-register.md
 │   └── database/{erd.md,data-dictionary.md}
 ├── src/
 │   ├── backend/                  # Django project (config/, apps/, requirements/)
+│   │   └── apps/                 # common, accounts, departments, companies, audit, ...
 │   └── frontend/                 # Vite + React app
 ├── tests/                        # system / end-to-end tests (from Milestone 8–9)
 ├── docker/entrypoint.sh
@@ -62,6 +64,7 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 | [`docs/requirements/conflict-register.md`](docs/requirements/conflict-register.md) | Requirement conflicts, resolutions, assumptions to validate with AMU, FR/NFR traceability |
 | [`docs/roadmap.md`](docs/roadmap.md) | Milestones, acceptance criteria, next milestone scope |
 | [`docs/milestone-1-report.md`](docs/milestone-1-report.md) | What was built in Milestone 1 and verification results |
+| [`docs/milestone-2-report.md`](docs/milestone-2-report.md) | Custom user, session auth, RBAC, audit and Milestone 2 verification results |
 | `/api/docs/` | Live Swagger UI (once the server is running) |
 
 Later academic deliverables (SRS, use cases, activity/sequence diagrams, test plan/report, Gantt chart) are added under `docs/` in their respective phases.
@@ -93,10 +96,12 @@ pip install -r src/backend/requirements/development.txt
 
 cd src/backend
 python manage.py check
+python manage.py migrate
+python manage.py createsuperuser   # prompts for username, email, full name, password
 python manage.py runserver 0.0.0.0:8000
 ```
 
-> **Milestone 1 note:** there are intentionally **no project models or migrations yet**. The custom `accounts.User` model and its initial migration land in Milestone 2 **before** any `migrate` is run. Do not run `migrate` against a long-lived database until Milestone 2 is merged.
+> **Database note:** the custom `accounts.User` model owns migration `accounts.0001_initial`, so `migrate` creates the correct auth tables from scratch. If you already have an old local database created before Milestone 2, recreate it (do not reuse it). `createsuperuser` creates a UIL Admin account and is the only way to bootstrap the first administrator — no default credentials exist.
 
 Backend tests (SQLite in-memory by default, or PostgreSQL when `TEST_DATABASE_URL` is set):
 
@@ -137,7 +142,7 @@ docker compose up --build
 - Backend API / Swagger: <http://localhost:8000/api/health/>, <http://localhost:8000/api/docs/>
 - PostgreSQL: exposed on host port `5433` (container `db:5432`)
 
-The backend container runs the Django development server without migrations until Milestone 2.
+The backend container applies migrations (`manage.py migrate --noinput`) before starting the development server. Create an initial administrator with `docker compose exec backend python manage.py createsuperuser`.
 
 ### 5. Production image
 
@@ -147,32 +152,54 @@ docker build -t amu-ims:latest .
 
 The multi-stage image builds the React app, installs production Python dependencies, runs Gunicorn as a non-root user, and serves the SPA + Django admin static files through WhiteNoise. Run it with `DJANGO_SETTINGS_MODULE=config.settings.prod` and the production environment variables documented in `.env.example`.
 
-## Testing summary (Milestone 1, locally executed)
+## API overview (Milestones 1–2)
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/health/`, `/api/health/ready/` | Public liveness / database readiness |
+| GET | `/api/schema/`, `/api/docs/`, `/api/redoc/` | Public OpenAPI schema, Swagger UI, ReDoc |
+| GET | `/api/auth/csrf/` | Public — sets `csrftoken` cookie |
+| POST | `/api/auth/login/` | Public + CSRF + throttled — starts session |
+| POST | `/api/auth/logout/` | Authenticated + CSRF |
+| GET | `/api/auth/me/` | Authenticated |
+| POST | `/api/auth/change-password/` | Authenticated — required on first login |
+| GET, POST | `/api/users/` | UIL Admin (all roles) / Coordinator (own-department students & advisors only) |
+| GET, PATCH | `/api/users/<id>/` | Within caller's scope; out-of-scope returns 404 |
+| POST | `/api/users/<id>/reset-password/` | UIL Admin only — issues one-time temporary password |
+
+User accounts created through the API receive a one-time temporary password and must change it before any other business endpoint works (`403 password_change_required`). Swagger UI at `/api/docs/` can be used for manual verification: call `GET /api/auth/csrf/` first, then send the `X-CSRFToken` header on unsafe requests.
+
+## Testing summary (locally executed)
 
 | Suite | Command | Result |
 |---|---|---|
 | Backend lint | `ruff check .` (in `src/backend`) | Passed — all checks passed |
-| Backend tests | `pytest` (SQLite in-memory) | 6 passed |
-| Django check | `python manage.py check` (dev settings) | No issues |
+| Backend tests | `pytest` (SQLite in-memory) | 48 passed |
+| Django check | `python manage.py check` (test settings) | No issues |
+| Migration drift | `manage.py makemigrations --check --dry-run` | No changes detected |
+| OpenAPI schema | `manage.py spectacular --validate` | No warnings, 0 errors |
 | Frontend lint | `npm run lint` | Passed |
 | Frontend tests | `npm test` (Vitest) | 5 passed (2 files) |
 | Frontend build | `npm run build` | Succeeded |
 
-Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/milestone-1-report.md`](docs/milestone-1-report.md) for exact verification notes, including environment limitations on the development machine.
+Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/milestone-1-report.md`](docs/milestone-1-report.md) and [`docs/milestone-2-report.md`](docs/milestone-2-report.md) for exact verification notes, including environment limitations on the development machine.
 
 ## Security practices
 
 - Secrets come from environment variables; `.env` is never committed.
 - No JWT, no tokens in `localStorage`; session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production.
-- CSRF middleware enabled; Axios echoes the `csrftoken` cookie in `X-CSRFToken`.
+- CSRF middleware enabled; login enforces CSRF explicitly; Axios echoes the `csrftoken` cookie in `X-CSRFToken`.
+- Login is throttled per client IP and per username; failed and successful attempts are audited.
+- Accounts created by administrators get a random one-time temporary password (shown once, stored only as a hash) and cannot use business endpoints until it is changed.
 - Production settings fail fast on missing secret key, wildcard hosts, `DEBUG=true`, or missing trusted origins.
-- Role-based permissions are enforced on the backend; object-level checks (department, ownership, active advisor assignment, company membership) are enforced in services.
+- Role-based permissions are enforced on the backend; object-level checks (department, ownership, active advisor assignment, company membership) are enforced in selectors/services.
 - Uploaded documents live in private storage and are served only through authenticated, permission-checked download endpoints (Milestone 6).
-- Audit logging covers critical actions (NFR-06).
+- Audit log entries are append-only (updates/deletes rejected at model level) and cover authentication and account-management actions (NFR-06).
 
 ## Branching and collaboration
 
 - `main` is protected; no direct pushes.
-- Work happens on feature branches and enters `main` via pull request with at least one peer review and green CI.
-- Commit messages follow `feat:`, `fix:`, `test:`, `docs:`, `chore:` prefixes.
-- Track work in GitHub Issues and the GitHub Project Board.
+- Work happens on clearly named feature branches (e.g., `feat/auth-rbac`, `fix/...`, `docs/...`) and enters `main` via pull request with at least one peer approval and green CI.
+- Commit messages are meaningful and prefixed (`feat:`, `fix:`, `test:`, `docs:`, `chore:`); vague messages like "update" are avoided.
+- Track tasks with GitHub Issues and the GitHub Project Board (To Do → In Progress → In Review → Done).
+- Each PR requires at least one approval from another group member and passing CI checks before merging.

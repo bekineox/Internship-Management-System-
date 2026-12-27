@@ -6,9 +6,9 @@ Development follows the ten milestones from the project brief, one at a time. A 
 
 | # | Milestone | Status |
 |---|---|---|
-| 1 | Architecture, repository setup, database design, Docker, CI foundation | **In progress (this change set)** |
-| 2 | Custom user model, session auth, five roles, RBAC | Planned |
-| 3 | Departments, students, companies, opportunities, eligibility | Planned |
+| 1 | Architecture, repository setup, database design, Docker, CI foundation | **Complete** (verified, see milestone 1 report) |
+| 2 | Custom user model, session auth, five roles, RBAC | **Complete** (verified, see milestone 2 report) |
+| 3 | Departments, students, companies, opportunities, eligibility | **Next** |
 | 4 | Applications, coordinator approvals, official letters, placement confirmation | Planned |
 | 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | Planned |
 | 6 | Supervisor evaluations, advisor feedback, final reports, documents | Planned |
@@ -31,11 +31,21 @@ Development follows the ten milestones from the project brief, one at a time. A 
 10. **CI pipeline:** `.github/workflows/ci.yml` runs on push/PR to `main` with backend (PostgreSQL service, lint, Django check, pytest), frontend (lint, test, build), and Docker build jobs.
 11. **Repository hygiene:** no secrets or `.env` committed, original source documents preserved, work committed on a feature branch (no direct push to `main`).
 
-## Milestone 2 — planned scope (next)
+## Milestone 2 — delivered scope (verified)
 
-- `accounts.User` custom user model (`AUTH_USER_MODEL`) with five roles, manager, admin registration; initial migration created **before** any `migrate`.
-- Profile models (`Student`, `Coordinator`, `Advisor`, `Supervisor`) and minimal `Department`/`AcademicProgram`/`Company` FKs required by profiles — schema finalized in earlier migrations where dependencies require it.
-- Session login/logout/CSRF/me/change-password endpoints; `must_change_password` enforcement; login throttling and lockout messaging.
-- RBAC permission base classes, role/profile serializers, UIL-Admin user management and Coordinator department user creation (students/advisors only).
-- Audit logging foundation for authentication and account events.
-- Tests: authentication, first-login enforcement, role permissions, account deactivation, coordinator scope escalation attempts, Argon2 hash verification.
+- `accounts.User` custom user model (`AUTH_USER_MODEL`) with exactly five roles, manager, admin registration; initial migration created before any persistent `migrate`.
+- Profile models (`Student`, `Coordinator`, `Advisor`, `Supervisor`) with `Department`, `AcademicProgram`, `Company` dependencies.
+- Session endpoints: CSRF cookie, login (CSRF enforced, throttled per IP and username), logout, me, change-password (keeps session).
+- `must_change_password` gate middleware (FR-01) blocking business endpoints until a temporary password is replaced.
+- RBAC permission classes; UIL Admin user management for all roles; Coordinator-scoped creation/listing/editing of own-department students and advisors; UIL-only password resets; role/username immutability; deactivation ends sessions.
+- Immutable `AuditLog` and audit events for login, failed login, logout, password change/reset, and account create/update/deactivate/reactivate.
+- Docker entrypoint and compose run migrations now that the custom user migration exists.
+- Tests: 48 backend tests covering the above; verification details in `docs/milestone-2-report.md`.
+
+## Milestone 3 — planned scope (next)
+
+- Master data APIs: departments, academic programs, companies (UIL-managed, scoped read access for coordinators/advisors).
+- Internship positions/opportunities with slot counts, deadlines, status lifecycle and search/filter for students.
+- Coordinator eligibility verification (`PENDING → ELIGIBLE/INELIGIBLE`, reason/note, verification metadata, audit, notifications on reclassification).
+- Company supervisor accounts bound to companies by UIL Admin.
+- Tests and OpenAPI documentation for the above; PostgreSQL constraint verification in CI.
