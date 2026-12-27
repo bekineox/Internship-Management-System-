@@ -1,0 +1,31 @@
+from django.contrib import admin
+
+from .models import Placement
+
+
+@admin.register(Placement)
+class PlacementAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "application",
+        "status",
+        "start_date",
+        "end_date",
+        "report_deadline",
+        "uil_endorsed_at",
+        "created_at",
+    )
+    list_filter = ("status",)
+    search_fields = (
+        "application__student__student_number",
+        "application__student__user__full_name",
+        "application__position__title",
+        "application__position__company__name",
+    )
+    readonly_fields = tuple(field.name for field in Placement._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

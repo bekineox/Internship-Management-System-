@@ -1,35 +1,21 @@
 """Role-scoped reads, search/filter, and derived slot counts for positions."""
 
-from django.apps import apps as django_apps
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
 
 from apps.accounts.models import User
 from apps.accounts.selectors import get_profile
+from apps.applications.models import Application
 
 from .models import Position
 
 RESERVED_APPLICATION_STATUSES = ("APPROVED", "PLACED")
 
 
-def _application_model():
-    """Return the Application model once Milestone 4 introduces the app, else None."""
-    try:
-        return django_apps.get_model("applications", "Application")
-    except LookupError:
-        return None
-
-
 def reserved_slots_for(position) -> int:
-    """Reserved slots = APPROVED/PLACED applications (never stored, per ERD).
-
-    Until the applications app exists every position has 0 reserved slots.
-    """
-    application_model = _application_model()
-    if application_model is None:
-        return 0
-    return application_model.objects.filter(
+    """Reserved slots = APPROVED/PLACED applications (never stored, per ERD)."""
+    return Application.objects.filter(
         position_id=position.pk,
         status__in=RESERVED_APPLICATION_STATUSES,
     ).count()
