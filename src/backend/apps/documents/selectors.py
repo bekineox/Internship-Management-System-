@@ -19,10 +19,11 @@ def documents_queryset():
 
 
 def documents_visible_to(actor):
-    """UIL Admin: all; Coordinator: own department; Student: own; others: none/denied.
+    """UIL Admin: all; Coordinator: own department; Student: own; Advisor: assigned.
 
-    Advisors receive document access once advisor assignments exist (Milestone 5);
-    Supervisors never read application documents (C-03).
+    Advisors read documents belonging to placements with an advisor assignment row
+    (active or historical) for their advisor profile (A-33). Supervisors never read
+    application documents (C-03).
     """
     queryset = documents_queryset()
     role = getattr(actor, "role", None)
@@ -43,7 +44,17 @@ def documents_visible_to(actor):
             Q(application__student__user_id=actor.pk)
             | Q(placement__application__student__user_id=actor.pk)
         )
-    if role in (User.Role.ADVISOR, User.Role.SUPERVISOR):
+    if role == User.Role.ADVISOR:
+        advisor = get_profile(actor, "advisor_profile")
+        if advisor is None:
+            return queryset.none()
+        return queryset.filter(
+            Q(placement__advisor_assignments__advisor_id=advisor.pk)
+            | Q(
+                application__placement__advisor_assignments__advisor_id=advisor.pk
+            )
+        ).distinct()
+    if role == User.Role.SUPERVISOR:
         return queryset.none()
     raise PermissionDenied("You do not have permission to access documents.")
 

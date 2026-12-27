@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Placement
+from .models import AdvisorAssignment, Placement
 
 
 @admin.register(Placement)
@@ -12,6 +12,7 @@ class PlacementAdmin(admin.ModelAdmin):
         "start_date",
         "end_date",
         "report_deadline",
+        "absence_failure_triggered",
         "uil_endorsed_at",
         "created_at",
     )
@@ -23,6 +24,32 @@ class PlacementAdmin(admin.ModelAdmin):
         "application__position__company__name",
     )
     readonly_fields = tuple(field.name for field in Placement._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AdvisorAssignment)
+class AdvisorAssignmentAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "placement",
+        "advisor",
+        "is_active",
+        "assigned_by",
+        "assigned_at",
+        "ended_at",
+    )
+    list_filter = ("is_active",)
+    search_fields = (
+        "placement__application__student__student_number",
+        "placement__application__student__user__full_name",
+        "advisor__user__full_name",
+    )
+    readonly_fields = tuple(field.name for field in AdvisorAssignment._meta.fields)
 
     def has_add_permission(self, request):
         return False

@@ -1,6 +1,6 @@
 # Database Design — AMU Internship Management System
 
-> Status: **Milestone 1 finalized logical design** (implements the 3NF requirement before code migrations). Physical Django models will be added incrementally per milestone; any change requires updating this document and the data dictionary.
+> Status: **Milestone 1 finalized logical design, implemented through Milestone 5** (implements the 3NF requirement; physical Django models are added incrementally per milestone). Any change requires updating this document and the data dictionary. Milestone 5 implemented `placements_advisorassignment`, `logbooks_logentry`, `logbooks_logentryfeedback`, `logbooks_attendance` and `evaluations_midtermevaluation`; see `docs/milestone-5-report.md`.
 
 ## 1. Design principles
 
@@ -352,7 +352,11 @@ All tables also carry `created_at` / `updated_at` where meaningful (omitted abov
 | `placements_placement` | report deadline if present must be `>= start_date` | CHECK | Data sanity |
 | `applications_application` | `status IN ('PENDING','APPROVED','REJECTED','PLACED','CANCELLED')` | CHECK | Lifecycle defense in depth |
 | `placements_advisorassignment` | `(placement_id)` WHERE `is_active = true` | PARTIAL UNIQUE | One active advisor per placement; history rows unlimited |
+| `placements_advisorassignment` | `(is_active AND ended_at IS NULL) OR (NOT is_active AND ended_at IS NOT NULL)` | CHECK | Assignment state consistency (`advisor_assignment_state_valid`) |
+| `logbooks_logentry` | `entry_type IN ('DAILY','WEEKLY')`, `hours_worked > 0` | CHECK | Valid entry type and positive hours (`logentry_type_valid`, `logentry_hours_positive`); daily/weekly caps enforced in service |
 | `logbooks_attendance` | `(placement_id, attendance_date)` | UNIQUE | One attendance record per day |
+| `logbooks_attendance` | `status IN (...)`; `hours_worked IS NULL OR (hours_worked > 0 AND hours_worked <= 24)`; PRESENT requires hours; absence forbids hours | CHECK | Attendance status/hours integrity (`attendance_status_valid`, `attendance_hours_valid`, `attendance_hours_presence`, `attendance_hours_absence`) |
+| `evaluations_midtermevaluation` | `NOT (comments = '')` | CHECK | Non-empty check-in comments (`midterm_comments_nonempty`) |
 | `evaluations_supervisorevaluation` | `placement_id` | UNIQUE | One evaluation form per placement |
 | `evaluations_evaluationscore` | `(evaluation_id, criterion_id)` | UNIQUE | One score per criterion |
 | `reports_finalreport` | `placement_id` | UNIQUE | One current final report record per placement |
@@ -380,7 +384,8 @@ Reserved slots for a position are **not stored**; they are computed as `COUNT(ap
 | `placements_placement` | `(status, end_date)`, `(status, report_deadline)` | Monitoring, missing-evaluation checks |
 | `placements_advisorassignment` | `(advisor_id, is_active)`, `(placement_id, assigned_at)` | Advisor caseload and history |
 | `logbooks_logentry` | `(placement_id, entry_date)` | Chronological log listing |
-| `logbooks_attendance` | `(placement_id, status)` | Un excused-absence count |
+| `logbooks_attendance` | `(placement_id, status)` | Unexcused-absence count |
+| `evaluations_midtermevaluation` | `(placement_id, evaluation_date)` | Chronological check-in listing |
 | `evaluations_supervisorevaluation` | `(supervisor_id, status)` | Supervisor dashboard |
 | `defenses_defense` | `(placement_id, scheduled_at)` | Defense history; future-schedule lookups |
 | `documents_document` | `(document_type)`, `(application_id)`, `(placement_id)`, `(created_at)` | Document listing by owner entity |
@@ -427,12 +432,14 @@ Each operation below runs in `transaction.atomic()` and acquires row locks where
 | Upload acceptance letter | Lock application; owning student; status `APPROVED` and no placement record; file validation (extension/MIME/magic/size) | `Document(ACCEPTANCE_LETTER)` under private randomized path with SHA-256; previous current letter superseded; audit `document.uploaded`, notification to active department coordinators |
 | Verify acceptance / create placement | Lock application → position → student row; coordinator dept check; no existing placement; current acceptance letter exists; dates `end_date > start_date` (A-29) | If UIL endorsement not required (default C-04): `Placement(OFFICIAL)` + `Application → PLACED` + other PENDING applications auto-cancelled (audited each) + notification. If `REQUIRE_UIL_PLACEMENT_ENDORSEMENT=true`: `Placement(PENDING_ENDORSEMENT)`, application stays `APPROVED`, notification to student + active UIL admins. Audit `placement.created` |
 | Endorse placement (`POST /api/placements/<id>/endorse/`) | UIL Admin; lock placement → application; `PENDING_ENDORSEMENT` → `OFFICIAL` + `Application → PLACED` + auto-cancel other PENDING apps; `OFFICIAL` without endorsement records endorsement fields only (A-30) | Endorsement fields, status/application updates, audit `placement.endorsed`, notification |
-| Assign / reassign advisor | Lock placement + active `AdvisorAssignment` rows; placement `OFFICIAL`; advisor in student's department & active | Close old assignment (`ended_at`, `is_active=False`), insert new active row, audit, notifications |
-| Cancel placement | Lock placement → application; coordinator dept check; status `OFFICIAL` or `PENDING_ENDORSEMENT`; reason required (A-31) | `Placement → CANCELLED` (+`cancelled_at`, `cancellation_reason`), `Application → CANCELLED` (slot released), audit `placement.cancelled`, notification |
+| Assign / reassign advisor | Lock placement + active `AdvisorAssignment` rows; coordinator dept check; placement `OFFICIAL`; active `ADVISOR` in student's department; reassignment requires reason and a different advisor; same advisor rejected | Close old assignment (`ended_at`, `is_active=False`), insert new active row, audit `placement.advisor_assigned`, notifications to new advisor, previous advisor and student |
+| Cancel placement | Lock placement → application; coordinator dept check; status `OFFICIAL` or `PENDING_ENDORSEMENT`; reason required (A-31); lock active `AdvisorAssignment` rows | Close active advisor assignments, `Placement → CANCELLED` (+`cancelled_at`, `cancellation_reason`; ended assignment ids in audit metadata), `Application → CANCELLED` (slot released), audit `placement.cancelled`, notification |
 | Company change request / approval | Lock placement, target position, open request; coordinator then UIL approvals | On final approval: old placement/app `CANCELLED`, new application `PLACED`, new `Placement(OFFICIAL)`, advisor reassignment, documents retained, audit, notifications |
-| Record / edit log entry | Lock none; owning student; placement `OFFICIAL`; today ≤ placement end; entry date inside placement and ≤ today | `LogEntry`, audit, notification to active advisor |
-| Record / edit attendance | Lock placement; owning student; date rules as above; student may set `PRESENT` or `ABSENT_UNEXCUSED` | `Attendance`, recompute absence flag, audit |
-| Classify absence (excused ↔ unexcused) | Lock placement; actor active advisor or dept coordinator; placement `OFFICIAL` | `Attendance.status`, classifier fields, recompute absence flag, audit, notifications on threshold crossing |
+| Record / edit log entry | Lock placement row (and entry row on edit); owning student; placement `OFFICIAL`; today ≤ placement end; entry date inside placement and ≤ today; hours > 0, ≤ 24 daily / ≤ 168 weekly; non-empty activities (A-34) | `LogEntry` insert/update (no delete), audit `logbook.created` / `logbook.updated` (changed fields), notification to active advisor on create |
+| Add logbook feedback | Lock log entry row; actor with active advisor assignment on the entry's placement; non-advisors `403`, unassigned `404`, historical-only `403`; placement `OFFICIAL`; non-empty comment | Append-only `LogEntryFeedback`, audit `logbook.feedback_added`, notification to student |
+| Record / edit attendance | Lock placement row (and attendance row on edit); owning student; date rules as above; student may set `PRESENT` or `ABSENT_UNEXCUSED`; one row per placement/date; edit only when not `ABSENT_EXCUSED` and `classified_by` is null | `Attendance`, recompute absence flag, audit `attendance.recorded` / `attendance.updated` |
+| Classify absence (excused ↔ unexcused) | Lock placement + attendance rows; actor active assigned advisor or dept coordinator; placement `OFFICIAL`; record is an absence; target differs from current | `Attendance.status`, classifier fields, optional remarks replacement, recompute absence flag, audit `attendance.classified`, student notification, threshold notifications on crossing |
+| Add mid-term check-in | Lock placement row; actor with active advisor assignment; placement `OFFICIAL`; evaluation date inside placement and ≤ today; non-empty comments (A-36) | `MidTermEvaluation` insert (no update/delete), audit `evaluation.midterm_created`, notification to student |
 | Submit supervisor evaluation | Lock evaluation + placement; actor supervisor of placement's company; one evaluation per placement; scores validated against active criteria | `SupervisorEvaluation → SUBMITTED`, scores, audit, notifications to advisor + coordinator |
 | Upload final report | Lock final report/placement; owning student; placement `OFFICIAL`; deadline set; PDF validated | `Document(FINAL_REPORT)`, `FinalReport` record/update with `is_late`, audit, notification to advisor/coordinator |
 | Acknowledge late report | Coordinator dept check; report `is_late=True` and not acknowledged | acknowledgement fields, audit |

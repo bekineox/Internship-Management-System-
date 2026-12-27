@@ -10,15 +10,20 @@ from apps.common.pagination import StandardPagination
 from apps.common.permissions import IsUILAdmin
 from apps.common.query import parse_int_param
 
-from .models import Placement
+from .models import AdvisorAssignment, Placement
 from .selectors import (
     filter_placements,
     get_visible_placement,
     placement_queryset,
     placements_visible_to,
 )
-from .serializers import PlacementCancelSerializer, PlacementSerializer
-from .services import cancel_placement, endorse_placement
+from .serializers import (
+    AdvisorAssignmentSerializer,
+    AdvisorAssignSerializer,
+    PlacementCancelSerializer,
+    PlacementSerializer,
+)
+from .services import assign_advisor, cancel_placement, endorse_placement
 
 
 def _parse_status(request):
@@ -45,7 +50,8 @@ class PlacementListView(APIView):
         description=(
             "Students see their own placements, Coordinators see placements of students in "
             "their department, UIL Admin sees all, Supervisors see placements at their own "
-            "company. Advisors see no placements until advisor assignments exist (Milestone 5)."
+            "company, and Advisors see placements with an advisor assignment row for them "
+            "(active or historical)."
         ),
         parameters=[
             OpenApiParameter(
@@ -135,3 +141,55 @@ class PlacementCancelView(APIView):
             request=request,
         )
         return Response(_serialized_placement(placement.pk))
+
+
+class PlacementAdvisorAssignView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["Placements"],
+        summary="Assign or reassign the academic advisor for an official placement",
+        description=(
+            "Department Coordinator only. Reassigning requires a non-empty reason and closes "
+            "the active assignment row before creating a new one; history rows are preserved."
+        ),
+        request=AdvisorAssignSerializer,
+        responses={200: PlacementSerializer},
+    )
+    def post(self, request, pk):
+        serializer = AdvisorAssignSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        placement = assign_advisor(
+            request.user,
+            pk,
+            advisor_id=serializer.validated_data["advisor"],
+            reason=serializer.validated_data.get("reason", ""),
+            request=request,
+        )
+        return Response(_serialized_placement(placement.pk))
+
+
+class PlacementAdvisorAssignmentListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["Placements"],
+        summary="List advisor assignment history for a placement in the caller's scope",
+        responses=AdvisorAssignmentSerializer(many=True),
+    )
+    def get(self, request, pk):
+        placement = get_visible_placement(request.user, pk)
+        queryset = (
+            AdvisorAssignment.objects.filter(placement=placement)
+            .select_related(
+                "advisor__user",
+                "advisor__department",
+                "assigned_by",
+            )
+            .order_by("assigned_at", "id")
+        )
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        return paginator.get_paginated_response(
+            AdvisorAssignmentSerializer(page, many=True).data
+        )

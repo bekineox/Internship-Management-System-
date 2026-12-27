@@ -1,29 +1,41 @@
-"""Role-scoped placement reads (FR-02, FR-10, C-03)."""
+"""Role-scoped placement reads (FR-02, FR-10, FR-11, C-03, A-33)."""
 
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
 
 from apps.accounts.models import User
 from apps.accounts.selectors import get_profile
 
-from .models import Placement
+from .models import AdvisorAssignment, Placement
 
 
 def placement_queryset():
+    active_assignments = (
+        AdvisorAssignment.objects.filter(is_active=True)
+        .select_related("advisor__user", "advisor__department", "assigned_by")
+        .order_by("assigned_at", "id")
+    )
     return Placement.objects.select_related(
         "application__student__user",
         "application__student__program__department",
         "application__position__company",
         "verified_by",
         "uil_endorsed_by",
+    ).prefetch_related(
+        Prefetch(
+            "advisor_assignments",
+            queryset=active_assignments,
+            to_attr="active_advisor_assignments",
+        )
     )
 
 
 def placements_visible_to(actor):
     """UIL Admin: all; Coordinator: own department; Student: own; Supervisor: own company.
 
-    Advisor visibility of assigned placements arrives with advisor assignments (M5).
+    Advisor: placements with an advisor assignment row for the advisor (active or
+    historical), per A-33.
     """
     queryset = placement_queryset()
     role = getattr(actor, "role", None)
@@ -45,7 +57,12 @@ def placements_visible_to(actor):
             return queryset.none()
         return queryset.filter(application__position__company_id=supervisor.company_id)
     if role == User.Role.ADVISOR:
-        return queryset.none()
+        advisor = get_profile(actor, "advisor_profile")
+        if advisor is None:
+            return queryset.none()
+        return queryset.filter(
+            advisor_assignments__advisor_id=advisor.pk
+        ).distinct()
     raise PermissionDenied("You do not have permission to access placements.")
 
 
