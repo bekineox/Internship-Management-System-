@@ -1,9 +1,9 @@
 # Milestone 7 Report — Defenses, Final Grading, Completion Certificates and Company Change Requests
 
 Date: 2026-12-29
-Branch: `feat/defenses-grading` (Issue [#16](https://github.com/bekineox/Internship-Management-System-/issues/16); PR link added after opening)
+Branch: `feat/defenses-grading` (Issue [#16](https://github.com/bekineox/Internship-Management-System-/issues/16); PR [#17](https://github.com/bekineox/Internship-Management-System-/pull/17))
 Docs-first commit: `7abc0b7` (`docs/requirements/workflows.md` §§11–13, conflict-register assumptions A-42…A-45)
-Implementation commit: pending at first report commit (defenses, grading, completion certificates, change requests, tests and docs)
+Implementation commit: `a822142` (`feat: add defenses, final grading, completion certificates and company change requests`); docs commit `da2bd12`
 
 ## What was implemented
 
@@ -128,7 +128,15 @@ Working directory: `src/backend`, interpreter `.venv` (Python 3.14.7), test sett
 
 ### CI verification on PostgreSQL 16 (GitHub Actions)
 
-Pending at the time this report was first written; results will be recorded after the PR's CI run completes. The workflow runs the same backend suite against PostgreSQL 16 via `TEST_DATABASE_URL` along with Ruff, Django check, migration drift, OpenAPI validation, plus the unchanged Frontend and Docker jobs.
+Workflow run [`52399528823`](https://github.com/bekineox/Internship-Management-System-/actions/runs/52399528823) on `da2bd12` (PR [#17](https://github.com/bekineox/Internship-Management-System-/pull/17)) completed with conclusion **success**:
+
+| Job | Result | URL |
+|---|---|---|
+| Backend (PostgreSQL 16 + Ruff + Django check + OpenAPI validation + pytest coverage) | success | [job 162084149456](https://github.com/bekineox/Internship-Management-System-/actions/runs/52399528823/job/162084149456) |
+| Frontend (lint, tests, build; unchanged) | success | [job 162084149145](https://github.com/bekineox/Internship-Management-System-/actions/runs/52399528823/job/162084149145) |
+| Docker (production image build, no push) | success | [job 162084955208](https://github.com/bekineox/Internship-Management-System-/actions/runs/52399528823/job/162084955208) |
+
+The workflow runs the same backend suite against PostgreSQL 16 via `TEST_DATABASE_URL` along with Ruff, Django check, OpenAPI validation, plus the unchanged Frontend and Docker jobs. A docs-only commit recording these results follows on the PR branch and is verified by the same CI workflow.
 
 Test breakdown: **245 total = 215 previous + 30 new** tests:
 
