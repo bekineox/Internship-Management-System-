@@ -12,7 +12,7 @@ Development follows the ten milestones from the project brief, one at a time. A 
 | 4 | Applications, coordinator approvals, official letters, placement confirmation | **Complete** (verified, see milestone 4 report) |
 | 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Complete** (verified, see milestone 5 report) |
 | 6 | Supervisor evaluations, advisor feedback, final reports, documents | **Complete** (verified, see milestone 6 report) |
-| 7 | Defense scheduling, final grading, completion certificates | **Next** |
+| 7 | Defense scheduling, final grading, completion certificates | **In Progress** |
 | 8 | Frontend integration, reporting, dashboards | Planned |
 | 9 | Testing, security review, performance validation, documentation | Planned |
 | 10 | Staging deployment, demo preparation, final submission | Planned |
