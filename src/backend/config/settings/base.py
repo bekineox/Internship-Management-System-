@@ -65,6 +65,7 @@ LOCAL_APPS = [
     "apps.documents",
     "apps.logbooks",
     "apps.evaluations",
+    "apps.reports",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -213,6 +214,9 @@ SPECTACULAR_SETTINGS = {
         "PlacementStatusEnum": "apps.placements.models.Placement.Status",
         "LogEntryTypeEnum": "apps.logbooks.models.LogEntry.EntryType",
         "AttendanceStatusEnum": "apps.logbooks.models.Attendance.Status",
+        "SupervisorEvaluationStatusEnum": (
+            "apps.evaluations.models.SupervisorEvaluation.Status"
+        ),
     },
 }
 

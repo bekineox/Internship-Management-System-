@@ -11,8 +11,8 @@ Development follows the ten milestones from the project brief, one at a time. A 
 | 3 | Departments, students, companies, opportunities, eligibility | **Complete** (verified, see milestone 3 report) |
 | 4 | Applications, coordinator approvals, official letters, placement confirmation | **Complete** (verified, see milestone 4 report) |
 | 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Complete** (verified, see milestone 5 report) |
-| 6 | Supervisor evaluations, advisor feedback, final reports, documents | **Next** |
-| 7 | Defense scheduling, final grading, completion certificates | Planned |
+| 6 | Supervisor evaluations, advisor feedback, final reports, documents | **Complete** (verified, see milestone 6 report) |
+| 7 | Defense scheduling, final grading, completion certificates | **Next** |
 | 8 | Frontend integration, reporting, dashboards | Planned |
 | 9 | Testing, security review, performance validation, documentation | Planned |
 | 10 | Staging deployment, demo preparation, final submission | Planned |
@@ -73,9 +73,18 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - New `evaluations` app (`0001_initial`) with `MidTermEvaluation` and `GET/POST /api/midterm-evaluations/`, `GET /api/midterm-evaluations/<id>/`: created only by the active assigned advisor on `OFFICIAL` placements (date within placement and ≤ today, non-empty comments, multiple notes, no update/delete), read-scoped for student, assigned advisor, department Coordinator and UIL Admin, supervisors `403`; audit `evaluation.midterm_created` and student notification (FR-14, A-36).
 - Docs-first commit `3e1a4c7` recorded assumptions A-33…A-36 and workflow sections 4–8 in `docs/requirements/workflows.md`; all new endpoints documented with validated OpenAPI schema; 28 new backend tests (202 total, 98% app coverage); verification details in `docs/milestone-5-report.md`.
 
-## Milestone 6 — next scope
+## Milestone 6 — delivered scope (verified)
 
-- Supervisor evaluation: `EvaluationCriterion` master data, `SupervisorEvaluation` (`DRAFT`/`SUBMITTED`) and `EvaluationScore` for own-company interns (FR-16), with scoring rules, submit lock, audit and notifications to advisor/coordinator.
-- Final report submission (`FinalReport` + `Document(FINAL_REPORT)`, PDF validation), lateness flag and Coordinator acknowledgement before grade finalization (FR-17, C-08).
-- Document types `FINAL_REPORT` and `COMPLETION_CERTIFICATE` wired into the protected download/storage pipeline; report/evaluation notifications and missing-evaluation alerts.
-- Tests, OpenAPI documentation, and PostgreSQL verification in CI.
+- `evaluations` migration `0002_evaluationcriterion_supervisorevaluation_and_more`: `EvaluationCriterion` master data (`code` case-insensitive unique, `max_score > 0`, `display_order >= 0`, `is_active`; no DELETE), `SupervisorEvaluation` (one per placement, `DRAFT`/`SUBMITTED` state CHECK, supervisor/status index) and `EvaluationScore` (unique per evaluation+criterion, `score >= 0`, `0 <= score <= criterion.max_score` service validation).
+- Criteria APIs `GET/POST /api/evaluation-criteria/`, `GET/PATCH /api/evaluation-criteria/<id>/`: readable by UIL Admin, Coordinator, Advisor and Supervisor (Students `403`); writes UIL Admin only; filters `is_active`, `search`; audits `evaluation.criterion_created`/`_updated`; idempotent `seed_demo_criteria` management command creates explicitly `[PLACEHOLDER]` rows without overwriting existing criteria (FR-16, A-02, A-37).
+- Supervisor evaluation APIs `GET/POST /api/supervisor-evaluations/`, `GET/PATCH /api/supervisor-evaluations/<id>/`, `POST /api/supervisor-evaluations/<id>/submit/`: active own-company supervisor creates the placement's single form for `OFFICIAL`/`COMPLETED` placements; drafts support partial scores and are visible only to the owner; update replaces the score set when supplied (no-op no audit); submit requires evaluation date and a score for every active criterion with no inactive-criterion scores, locks the form (`400` on later edits/submit, `PUT`/`DELETE` `405`), audits `evaluation.supervisor_draft_created`/`_updated`/`_submitted` and notifies the active assigned advisor and active department coordinators; submitted forms are read-scoped for student, advisor (any assignment row), coordinator and UIL Admin (FR-16, A-38).
+- Final report and deadline APIs: `PATCH /api/placements/<id>/report-deadline/` (department Coordinator, `OFFICIAL` placement, deadline ≥ start date, rejected once a report exists, same-date no-op, audit, student notification); `POST /api/placements/<id>/final-report/` (owning Student, PDF-only via shared validator, private `Document(FINAL_REPORT, is_late)` storage, lateness in `Africa/Addis_Ababa`, previous report PDFs superseded, `FinalReport` upsert resetting late acknowledgement, audit, advisor/coordinator notifications); `GET /api/final-reports/`, `GET /api/final-reports/<id>/` scoped with filters `placement`, `is_late`, `acknowledged`; `POST /api/final-reports/<id>/acknowledge-late/` (department Coordinator, late + unacknowledged only, optional note ≤ 2000 chars, audit, student notification) (FR-17, C-08, A-06, A-39, A-40).
+- `reports` app (`0001_initial`) with `FinalReport` model; protected storage/download pipeline now handles `FINAL_REPORT` uploads (and existing `COMPLETION_CERTIFICATE` type remains available for Milestone 7).
+- Missing supervisor evaluation alerts: `python manage.py check_missing_supervisor_evaluations` (`OFFICIAL`/`COMPLETED`, `end_date + grace < today` in `Africa/Addis_Ababa`, `SUPERVISOR_EVALUATION_GRACE_DAYS` default 0) notifies active department coordinators with per-placement dedupe keys and `SYSTEM` audit only on new notifications; prints `checked`, `notified_placements`, `duplicates_skipped` (A-05, A-41).
+- Docs-first commit `0d920f6` recorded assumptions A-37…A-41 and workflow sections 8–10 in `docs/requirements/workflows.md`; all new endpoints documented with validated OpenAPI schema; 13 new backend tests (215 total, 98% app coverage); verification details in `docs/milestone-6-report.md`.
+
+## Milestone 7 — next scope
+
+- Defense scheduling and outcome (FR-18, A-07) with at most one `SCHEDULED` defense per placement and history of attempts.
+- Grading: advisor proposed/provisional grade (allowed when supervisor evaluation is missing with reason, A-08), Coordinator finalization requiring submitted supervisor evaluation, final report present (late acknowledged when late) and passing defense; placement completion and completion certificate PDF/generation (FR-19, FR-20).
+- Company change requests (A-13), notification/audit coverage, tests, OpenAPI documentation and PostgreSQL verification in CI.

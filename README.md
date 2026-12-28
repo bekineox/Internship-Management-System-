@@ -4,7 +4,7 @@ Web-based Internship Management System for **Arba Minch University (AMU), Facult
 
 The system manages the complete internship workflow: eligibility verification → opportunity discovery → application → coordinator review → request letter → company acceptance → placement verification → advisor assignment → logbooks & attendance → supervisor evaluation → final report → defense → final grading → completion certificate.
 
-> **Status: Milestones 1–5 complete.** Foundation (architecture, database design, Django/React scaffolding, Docker assets, CI), identity (custom user model, session authentication, five roles, RBAC, first-login password gate, audit trail), master data / eligibility (departments, academic programs, host organizations, internship positions with lifecycle/search, coordinator eligibility verification, in-app notifications, supervisor company binding), applications / placements (student applications, coordinator approve/reject/release, official request-letter PDFs, acceptance-letter upload, placement verification, UIL endorsement option, placement cancellation, private document downloads), and advisor assignment / logbooks / attendance / mid-term check-ins (advisor assignment history and advisor-scoped access, daily/weekly log entries and append-only advisor feedback, attendance recording and absence classification, unexcused-absence threshold flagging with notifications, supervisor read-only log summary, mid-term check-in notes) are implemented and verified. Later modules are implemented incrementally in Milestones 6–10 (see [`docs/roadmap.md`](docs/roadmap.md)).
+> **Status: Milestones 1–6 complete.** Foundation (architecture, database design, Django/React scaffolding, Docker assets, CI), identity (custom user model, session authentication, five roles, RBAC, first-login password gate, audit trail), master data / eligibility (departments, academic programs, host organizations, internship positions with lifecycle/search, coordinator eligibility verification, in-app notifications, supervisor company binding), applications / placements (student applications, coordinator approve/reject/release, official request-letter PDFs, acceptance-letter upload, placement verification, UIL endorsement option, placement cancellation, private document downloads), advisor assignment / logbooks / attendance / mid-term check-ins (advisor assignment history and advisor-scoped access, daily/weekly log entries and append-only advisor feedback, attendance recording and absence classification, unexcused-absence threshold flagging with notifications, supervisor read-only log summary, mid-term check-in notes), and supervisor evaluations / final reports (evaluation criteria master data with placeholder seed, supervisor evaluation draft/submit with per-criterion scores, scoring lock, advisor/coordinator notifications, PDF-only final report upload with private storage and supersession, deadline setting, `Africa/Addis_Ababa` lateness, coordinator late acknowledgement, role-scoped final report reads, missing-evaluation alerts) are implemented and verified. Later modules are implemented incrementally in Milestones 7–10 (see [`docs/roadmap.md`](docs/roadmap.md)).
 
 ## Source requirements
 
@@ -44,11 +44,12 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 │   ├── milestone-3-report.md
 │   ├── milestone-4-report.md
 │   ├── milestone-5-report.md
+│   ├── milestone-6-report.md
 │   ├── requirements/{conflict-register.md,workflows.md}
 │   └── database/{erd.md,data-dictionary.md}
 ├── src/
 │   ├── backend/                  # Django project (config/, apps/, requirements/)
-│   │   └── apps/                 # common, accounts, departments, companies, opportunities, notifications, students, applications, placements, documents, logbooks, evaluations, audit, ...
+│   │   └── apps/                 # common, accounts, departments, companies, opportunities, notifications, students, applications, placements, documents, logbooks, evaluations, reports, audit, ...
 │   └── frontend/                 # Vite + React app
 ├── tests/                        # system / end-to-end tests (from Milestone 8–9)
 ├── docker/entrypoint.sh
@@ -75,6 +76,7 @@ Conflicts between the documents and assumptions needing stakeholder validation a
 | [`docs/milestone-3-report.md`](docs/milestone-3-report.md) | Master data, opportunities, eligibility verification, notifications and Milestone 3 verification results |
 | [`docs/milestone-4-report.md`](docs/milestone-4-report.md) | Applications, coordinator approvals, request-letter PDFs, acceptance letters, placements and Milestone 4 verification results |
 | [`docs/milestone-5-report.md`](docs/milestone-5-report.md) | Advisor assignment, logbooks, attendance/absence monitoring, supervisor log summary, mid-term check-ins and Milestone 5 verification results |
+| [`docs/milestone-6-report.md`](docs/milestone-6-report.md) | Evaluation criteria, supervisor evaluation forms, final report upload/lateness/acknowledgement, missing-evaluation alerts and Milestone 6 verification results |
 | [`docs/requirements/workflows.md`](docs/requirements/workflows.md) | Authoritative workflow transition tables, guards, locks and side effects |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching strategy, PR/code-review rules, issue board, commit standards, local checks |
 | `/api/docs/` | Live Swagger UI (once the server is running) |
@@ -113,7 +115,7 @@ python manage.py createsuperuser   # prompts for username, email, full name, pas
 python manage.py runserver 0.0.0.0:8000
 ```
 
-> **Database note:** the custom `accounts.User` model owns migration `accounts.0001_initial`, so `migrate` creates the correct auth tables from scratch. If you already have an old local database created before Milestone 2, recreate it (do not reuse it). Milestone 3 adds `accounts.0002_student_student_eligibility_valid`, `notifications.0001_initial`, and `opportunities.0001_initial`; Milestone 4 adds `applications.0001_initial`, `placements.0001_initial`, and `documents.0001_initial`; Milestone 5 adds `placements.0002_advisorassignment`, `logbooks.0001_initial`, `logbooks.0002_attendance_attendance_hours_absence`, and `evaluations.0001_initial` — run `python manage.py migrate` to apply them. `createsuperuser` creates a UIL Admin account and is the only way to bootstrap the first administrator — no default credentials exist. Uploaded/generated documents require `reportlab` (in `requirements/base.txt`); local uploads are stored under `src/backend/media/` (git-ignored) and served only through authenticated download endpoints.
+> **Database note:** the custom `accounts.User` model owns migration `accounts.0001_initial`, so `migrate` creates the correct auth tables from scratch. If you already have an old local database created before Milestone 2, recreate it (do not reuse it). Milestone 3 adds `accounts.0002_student_student_eligibility_valid`, `notifications.0001_initial`, and `opportunities.0001_initial`; Milestone 4 adds `applications.0001_initial`, `placements.0001_initial`, and `documents.0001_initial`; Milestone 5 adds `placements.0002_advisorassignment`, `logbooks.0001_initial`, `logbooks.0002_attendance_attendance_hours_absence`, and `evaluations.0001_initial`; Milestone 6 adds `evaluations.0002_evaluationcriterion_supervisorevaluation_and_more` and `reports.0001_initial` — run `python manage.py migrate` to apply them. Optional management commands: `python manage.py seed_demo_criteria` (idempotent `[PLACEHOLDER]` criteria; never overwrites existing rows) and `python manage.py check_missing_supervisor_evaluations` (deduplicated coordinator alerts for overdue supervisor evaluations, safe to schedule daily). `createsuperuser` creates a UIL Admin account and is the only way to bootstrap the first administrator — no default credentials exist. Uploaded/generated documents require `reportlab` (in `requirements/base.txt`); local uploads are stored under `src/backend/media/` (git-ignored) and served only through authenticated download endpoints.
 
 Backend tests (SQLite in-memory by default, or PostgreSQL when `TEST_DATABASE_URL` is set):
 
@@ -164,7 +166,7 @@ docker build -t amu-ims:latest .
 
 The multi-stage image builds the React app, installs production Python dependencies, runs Gunicorn as a non-root user, and serves the SPA + Django admin static files through WhiteNoise. Run it with `DJANGO_SETTINGS_MODULE=config.settings.prod` and the production environment variables documented in `.env.example`.
 
-## API overview (Milestones 1–5)
+## API overview (Milestones 1–6)
 
 | Method | Endpoint | Access |
 |---|---|---|
@@ -213,17 +215,26 @@ The multi-stage image builds the React app, installs production Python dependenc
 | GET | `/api/supervisor/log-summary/` | Supervisor only (`IsSupervisor`; other roles `403`) — read-only log summary for own-company `OFFICIAL`/`COMPLETED` placements: placement/student/position basics, entries, log count, total hours, latest entry date; filter `placement`; no attendance/feedback/documents/grades/applications |
 | GET, POST | `/api/midterm-evaluations/` | GET scoped: Student own, Advisor any assignment row, Coordinator own department, UIL Admin all, Supervisor `403`; filters `placement`, `date_from`, `date_to` · POST: currently assigned Advisor creates a mid-term note for an `OFFICIAL` placement (`evaluation_date`, non-empty `comments`) |
 | GET | `/api/midterm-evaluations/<id>/` | Scoped reader as above; out-of-scope `404`; no update/delete endpoints |
+| GET, POST | `/api/evaluation-criteria/` | GET: UIL Admin, Coordinator, Advisor, Supervisor (Student `403`); filters `is_active`, `search` · POST: UIL Admin only — create criterion (`code` case-insensitive unique, `name`, `max_score > 0` two decimals, `display_order >= 0`, `is_active`) |
+| GET, PATCH | `/api/evaluation-criteria/<id>/` | GET as above · PATCH UIL Admin only — partial update; lowering `max_score` below an existing score rejected; no DELETE |
+| GET, POST | `/api/supervisor-evaluations/` | GET: own forms for Supervisor (draft + submitted); Student own submitted, Advisor any assignment row, Coordinator own department, UIL Admin all submitted only (draft invisible); filters `placement`, `status`, `date_from`, `date_to` · POST: active Supervisor creates the one draft form for an `OFFICIAL`/`COMPLETED` placement at own company (optional `evaluation_date`, `comments`, `scores` list) |
+| GET, PATCH | `/api/supervisor-evaluations/<id>/` | Scoped GET as above; PATCH owning Supervisor only while `DRAFT` (date/comments/`scores`; supplying `scores` replaces the full set; no-op no audit); submitted forms locked; no PUT/DELETE (405) |
+| POST | `/api/supervisor-evaluations/<id>/submit/` | Owning Supervisor only — requires valid `evaluation_date`, every active criterion scored, no inactive criterion scores; locks form, audits and notifies active assigned advisor + active department coordinators |
+| PATCH | `/api/placements/<id>/report-deadline/` | Department Coordinator of the student only — set `report_deadline` on an `OFFICIAL` placement with no final report yet (deadline ≥ `start_date`); same date no-op; audits and notifies student |
+| POST | `/api/placements/<id>/final-report/` | Owning Student only (multipart `file` PDF-only; JPG/PNG rejected) — `OFFICIAL` placement with deadline set; private storage with SHA-256, supersedes earlier report PDF, computes lateness in `Africa/Addis_Ababa`, resets late acknowledgement on resubmission, audits and notifies active advisor + active department coordinators (late title `Late final report submitted`) |
+| GET | `/api/final-reports/`, `/api/final-reports/<id>/` | Scoped: Student own, Advisor any assignment row, Coordinator own department, UIL Admin all; Supervisor `403`; filters `placement`, `is_late`, `acknowledged`; embeds current `Document` metadata/download URL; superseded PDFs remain downloadable via `/api/documents/<id>/download/` |
+| POST | `/api/final-reports/<id>/acknowledge-late/` | Department Coordinator of the student only — late unacknowledged report; optional `note` (max 2000 chars); audits and notifies student; no un-acknowledge |
 | GET | `/api/documents/<id>/download/` | Scoped reader (UIL Admin, Coordinator own department, Student own, Advisor placements with any assignment row; Supervisor `403`/`404` out of scope) — streams stored file as attachment; missing file `404` |
 
-User accounts created through the API receive a one-time temporary password and must change it before any other business endpoint works (`403 password_change_required`). Role scoping is enforced on the backend; out-of-scope detail requests return `404`. Milestone 3 assumptions (A-21 position deadline, A-22 deactivation behaviour, A-23 eligibility transitions/notifications), Milestone 4 assumptions/resolutions (C-04/C-05, A-21, A-24…A-32) and Milestone 5 assumptions (A-33…A-36) are documented in [`docs/requirements/conflict-register.md`](docs/requirements/conflict-register.md); transition tables are in [`docs/requirements/workflows.md`](docs/requirements/workflows.md). Endpoint details are in Swagger UI at `/api/docs/` — call `GET /api/auth/csrf/` first, then send the `X-CSRFToken` header on unsafe requests.
+User accounts created through the API receive a one-time temporary password and must change it before any other business endpoint works (`403 password_change_required`). Role scoping is enforced on the backend; out-of-scope detail requests return `404`. Milestone 3 assumptions (A-21 position deadline, A-22 deactivation behaviour, A-23 eligibility transitions/notifications), Milestone 4 assumptions/resolutions (C-04/C-05, A-21, A-24…A-32), Milestone 5 assumptions (A-33…A-36) and Milestone 6 assumptions (A-37…A-41) are documented in [`docs/requirements/conflict-register.md`](docs/requirements/conflict-register.md); transition tables are in [`docs/requirements/workflows.md`](docs/requirements/workflows.md). Endpoint details are in Swagger UI at `/api/docs/` — call `GET /api/auth/csrf/` first, then send the `X-CSRFToken` header on unsafe requests.
 
 ## Testing summary (locally executed)
 
 | Suite | Command | Result |
 |---|---|---|
 | Backend lint | `ruff check .` (in `src/backend`) | Passed — all checks passed |
-| Backend tests | `pytest` (SQLite in-memory) | 202 passed |
-| Backend coverage | `pytest --cov=apps --cov-report=term-missing` | 98% total app coverage |
+| Backend tests | `pytest` (SQLite in-memory) | 215 passed |
+| Backend coverage | `pytest --cov=apps --cov-report=term-missing` | 98% total app coverage (9901 statements, 234 missed) |
 | Django check | `python manage.py check` (test settings) | No issues |
 | Migration drift | `manage.py makemigrations --check --dry-run` | No changes detected |
 | OpenAPI schema | `manage.py spectacular --validate` | No warnings, 0 errors |
@@ -231,7 +242,7 @@ User accounts created through the API receive a one-time temporary password and 
 | Frontend tests | `npm test` (Vitest) | 5 passed (2 files) |
 | Frontend build | `npm run build` | Succeeded |
 
-Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/milestone-1-report.md`](docs/milestone-1-report.md), [`docs/milestone-2-report.md`](docs/milestone-2-report.md), [`docs/milestone-3-report.md`](docs/milestone-3-report.md), [`docs/milestone-4-report.md`](docs/milestone-4-report.md) and [`docs/milestone-5-report.md`](docs/milestone-5-report.md) for exact verification notes, including environment limitations on the development machine.
+Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/milestone-1-report.md`](docs/milestone-1-report.md), [`docs/milestone-2-report.md`](docs/milestone-2-report.md), [`docs/milestone-3-report.md`](docs/milestone-3-report.md), [`docs/milestone-4-report.md`](docs/milestone-4-report.md), [`docs/milestone-5-report.md`](docs/milestone-5-report.md) and [`docs/milestone-6-report.md`](docs/milestone-6-report.md) for exact verification notes, including environment limitations on the development machine.
 
 ## Security practices
 
@@ -242,8 +253,8 @@ Docker build and PostgreSQL-backed tests run in GitHub Actions; see [`docs/miles
 - Accounts created by administrators get a random one-time temporary password (shown once, stored only as a hash) and cannot use business endpoints until it is changed.
 - Production settings fail fast on missing secret key, wildcard hosts, `DEBUG=true`, or missing trusted origins.
 - Role-based permissions are enforced on the backend; object-level checks (department, ownership, active advisor assignment, company membership) are enforced in selectors/services.
-- Uploaded documents live in private storage with randomized filenames, type/MIME/magic-byte/size validation and SHA-256 checksums, and are served only through authenticated, permission-checked download endpoints with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store` (Milestone 4 for acceptance letters; extended to later document types in Milestones 6–7).
-- Audit log entries are append-only (updates/deletes rejected at model level) and cover authentication, account-management, master-data, position-lifecycle, eligibility-verification, application, placement, advisor-assignment, logbook, feedback, attendance, absence-threshold, mid-term check-in and document actions (NFR-06).
+- Uploaded documents live in private storage with randomized filenames, type/MIME/magic-byte/size validation and SHA-256 checksums, and are served only through authenticated, permission-checked download endpoints with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store` (Milestone 4 acceptance letters; Milestone 6 adds PDF-only final reports with supersession; later document types in Milestone 7).
+- Audit log entries are append-only (updates/deletes rejected at model level) and cover authentication, account-management, master-data, position-lifecycle, eligibility-verification, application, placement, advisor-assignment, logbook, feedback, attendance, absence-threshold, mid-term check-in, evaluation-criteria, supervisor-evaluation, missing-evaluation-alert, final-report deadline/submission/acknowledgement and document actions (NFR-06).
 
 ## Branching and collaboration
 

@@ -254,15 +254,15 @@ Ordering: `-attendance_date, -id`.
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
-| code | VARCHAR(50) | no | UNIQUE |
-| name | VARCHAR(150) | no | |
+| code | VARCHAR(50) | no | UNIQUE; case-insensitive uniqueness enforced by the service |
+| name | VARCHAR(150) | no | Required |
 | description | TEXT | no | Default empty |
-| max_score | NUMERIC(5,2) | no | CHECK > 0 |
-| display_order | SMALLINT | no | Default 0 |
-| is_active | BOOLEAN | no | Default TRUE; deactivation only after use (scores PROTECT) |
-| created_at / updated_at | TIMESTAMPTZ | no | |
+| max_score | NUMERIC(5,2) | no | CHECK `criterion_max_score_positive` (`max_score > 0`); lowering below an existing score rejected (service, A-37) |
+| display_order | SMALLINT | no | Default 0; CHECK `criterion_display_order_nonnegative` (`display_order >= 0`) |
+| is_active | BOOLEAN | no | Default TRUE; deactivate instead of delete (scores PROTECT) |
+| created_at / updated_at | TIMESTAMPTZ | no | Ordering `display_order, id` |
 
-Criteria are **master data, not official policy**. Demo seed data is labelled as placeholder pending validation (A-02).
+Criteria are **master data, not official policy**. Demo seed data is labelled as placeholder pending validation (A-02); `seed_demo_criteria` inserts idempotent `[PLACEHOLDER]` rows without overwriting existing codes (A-37).
 
 ### `evaluations_midtermevaluation`
 | Column | Type | Null | Constraints / Notes |
@@ -274,19 +274,19 @@ Criteria are **master data, not official policy**. Demo seed data is labelled as
 | comments | TEXT | no | Non-empty; CHECK `midterm_comments_nonempty` |
 | created_at / updated_at | TIMESTAMPTZ | no | Index `midterm_place_date_idx` on `(placement_id, evaluation_date)` |
 
-Ordering: `-evaluation_date, -id`. Multiple check-in notes per placement are allowed; there is no update or delete endpoint. The remaining `evaluations` tables (criteria, supervisor evaluation, scores) arrive in Milestone 6.
+Ordering: `-evaluation_date, -id`. Multiple check-in notes per placement are allowed; there is no update or delete endpoint. `EvaluationCriterion`, `SupervisorEvaluation` and `EvaluationScore` were added by migration `evaluations.0002_evaluationcriterion_supervisorevaluation_and_more` (Milestone 6).
 
 ### `evaluations_supervisorevaluation`
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
-| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT) |
-| supervisor_id | BIGINT | no | FK → `accounts_supervisor` (PROTECT); creator/owner of the form |
-| status | VARCHAR(10) | no | `DRAFT`, `SUBMITTED` |
-| evaluation_date | DATE | yes | Required at submit |
-| comments | TEXT | no | Default empty |
-| submitted_at | TIMESTAMPTZ | yes | Set once on submit; edits locked afterwards |
-| created_at / updated_at | TIMESTAMPTZ | no | |
+| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT); one form per placement |
+| supervisor_id | BIGINT | no | FK → `accounts_supervisor` (PROTECT); creator/owner of the form (must be active at own-company placement, A-38) |
+| status | VARCHAR(10) | no | `DRAFT` (default), `SUBMITTED`; CHECK `supervisor_evaluation_status_valid` |
+| evaluation_date | DATE | yes | Required at submit; within placement dates and ≤ today (`Africa/Addis_Ababa`) |
+| comments | TEXT | no | Default empty; trimmed optional text |
+| submitted_at | TIMESTAMPTZ | yes | Set once on submit; CHECK `supervisor_evaluation_state_valid` (`DRAFT` ⇒ NULL; `SUBMITTED` ⇒ `submitted_at` and `evaluation_date` non-null); edits locked afterwards |
+| created_at / updated_at | TIMESTAMPTZ | no | Index `supeval_supervisor_status_idx` on `(supervisor_id, status)`; ordering `-created_at, -id` |
 
 ### `evaluations_evaluationscore`
 | Column | Type | Null | Constraints / Notes |
@@ -294,23 +294,23 @@ Ordering: `-evaluation_date, -id`. Multiple check-in notes per placement are all
 | id | BIGSERIAL | no | PK |
 | evaluation_id | BIGINT | no | FK → `evaluations_supervisorevaluation` (PROTECT) |
 | criterion_id | BIGINT | no | FK → `evaluations_evaluationcriterion` (PROTECT) |
-| score | NUMERIC(5,2) | no | Service checks `0 ≤ score ≤ criterion.max_score`; UNIQUE `(evaluation_id, criterion_id)` |
+| score | NUMERIC(5,2) | no | CHECK `evaluation_score_nonnegative` (`score >= 0`); service checks `0 ≤ score ≤ criterion.max_score` and criterion active at write; UNIQUE `uniq_evaluation_criterion_score` on `(evaluation_id, criterion_id)`; ordering by criterion `display_order, criterion_id, id` |
 
 ## 9. `reports`
 
-### `reports_finalreport`
+### `reports_finalreport` (Milestone 6, migration `reports.0001_initial`)
 | Column | Type | Null | Constraints / Notes |
 |---|---|---|---|
 | id | BIGSERIAL | no | PK |
-| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT) |
-| document_id | BIGINT | no | FK → `documents_document` (PROTECT); current submission |
-| submitted_at | TIMESTAMPTZ | no | Auto-set on upload |
-| is_late | BOOLEAN | no | Default FALSE; `submitted_at` local date > `placement.report_deadline` |
-| late_acknowledged_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
-| late_acknowledged_at | TIMESTAMPTZ | yes | Required before final grading when `is_late` |
-| created_at / updated_at | TIMESTAMPTZ | no | |
+| placement_id | BIGINT | no | UNIQUE FK → `placements_placement` (PROTECT); one current report per placement |
+| document_id | BIGINT | no | FK → `documents_document` (PROTECT); current submission (`Document.document_type = FINAL_REPORT`) |
+| submitted_at | TIMESTAMPTZ | no | Auto-set on upload/resubmission |
+| is_late | BOOLEAN | no | Default FALSE; `local_date(submitted_at in Africa/Addis_Ababa) > placement.report_deadline` (deadline day is on time) |
+| late_acknowledged_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL); set once by the student's department Coordinator |
+| late_acknowledged_at | TIMESTAMPTZ | yes | Required before final grading when `is_late`; reset on replacement report |
+| created_at / updated_at | TIMESTAMPTZ | no | Index `finalreport_late_ack_idx` on `(is_late, late_acknowledged_at)`; ordering `-submitted_at, -id` |
 
-Earlier report PDFs remain in `documents_document` with `superseded_at` set.
+Earlier report PDFs remain in `documents_document` with `superseded_at`/`superseded_by_id` set; nothing is deleted. `documents_document.doc_placement_owner` requires a `placement_id` for `FINAL_REPORT`.
 
 ## 10. `defenses`
 
