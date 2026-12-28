@@ -1,6 +1,8 @@
 # Data Dictionary — AMU Internship Management System
 
-> Logical schema for Milestone 1. Physical table/column names follow Django conventions: `<app>_<model>` and snake_case columns. Every table includes `id BIGSERIAL PRIMARY KEY` unless noted, and `created_at`/`updated_at TIMESTAMPTZ` where listed. All timestamps are stored in UTC (Gregorian) and displayed in `Africa/Addis_Ababa`. Enumerations are stored as `VARCHAR` with `CHECK` constraints.
+> Logical schema for Milestone 1, implemented through Milestone 7. Physical table/column names follow Django conventions: `<app>_<model>` and snake_case columns. Every table includes `id BIGSERIAL PRIMARY KEY` unless noted, and `created_at`/`updated_at` `TIMESTAMPTZ` where listed. All timestamps are stored in UTC (Gregorian) and displayed in `Africa/Addis_Ababa`. Enumerations are stored as `VARCHAR` with `CHECK` constraints.
+
+Milestone 7 added `defenses_defense` (`defenses.0001_initial`), `grading_finalgrade` (`grading.0001_initial`), `documents_completioncertificate` (`documents.0002_completioncertificate`, with `placement`/`document`/`issued_by` added in `documents.0003_document_change_request_document_doc_appeal_owner_and_more`), `placements_placementchangerequest` (`placements.0003_placementchangerequest`), and `documents_document.change_request` plus the `doc_appeal_owner` constraint (`documents.0003_document_change_request_document_doc_appeal_owner_and_more`).
 
 ## 1. `accounts`
 
@@ -204,8 +206,11 @@ History rows are never deleted. Reassignment closes the current active row (`is_
 | uil_decided_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
 | uil_decided_at | TIMESTAMPTZ | yes | |
 | uil_note | TEXT | no | Default empty |
-| resulting_placement_id | BIGINT | yes | FK → `placements_placement` (SET_NULL); new placement created on approval |
 | created_at / updated_at | TIMESTAMPTZ | no | |
+
+Ordering: `-created_at, -id`. The uploaded appeal file is a `documents_document` row with `document_type='APPEAL_DOCUMENT'` and `change_request_id` set; the new placement created when UIL approves is recorded in audit metadata (`new_placement_id`) rather than a stored FK on this table.
+
+CHECK constraints: `change_request_status_valid` (`status IN ('PENDING','AWAITING_UIL','APPROVED','REJECTED','WITHDRAWN')`), `change_request_coord_decision_valid` and `change_request_uil_decision_valid` (`PENDING`/`APPROVED`/`REJECTED`), and `change_request_state_valid` tying status to decision actors/timestamps (`PENDING` ⇒ no decisions; `AWAITING_UIL` ⇒ coordinator approved, UIL pending; `APPROVED` ⇒ both approved; `REJECTED` ⇒ coordinator rejected with UIL pending, or coordinator approved then UIL rejected; `WITHDRAWN` unconstrained). Partial unique `uniq_open_change_request_per_placement` on `(placement_id)` WHERE `status IN ('PENDING','AWAITING_UIL')`.
 
 ## 7. `logbooks`
 
@@ -327,6 +332,10 @@ Earlier report PDFs remain in `documents_document` with `superseded_at`/`superse
 | scheduled_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
 | created_at / updated_at | TIMESTAMPTZ | no | |
 
+Ordering: `-scheduled_at, -id`. Index `defense_placement_date_idx` on `(placement_id, scheduled_at)`.
+
+CHECK/unique constraints: `defense_status_valid` (`status IN ('SCHEDULED','COMPLETED','CANCELLED')`), `defense_outcome_valid` (`outcome IS NULL OR outcome IN ('PASSED','FAILED')`), `defense_state_valid` (`SCHEDULED` ⇒ outcome NULL; `COMPLETED` ⇒ outcome non-null `PASSED`/`FAILED`; `CANCELLED` ⇒ outcome NULL), partial unique `uniq_scheduled_defense_per_placement` on `(placement_id)` WHERE `status = 'SCHEDULED'`. Rows are never deleted.
+
 ## 11. `documents`
 
 ### `documents_document`
@@ -336,7 +345,7 @@ Earlier report PDFs remain in `documents_document` with `superseded_at`/`superse
 | document_type | VARCHAR(24) | no | `REQUEST_LETTER`, `ACCEPTANCE_LETTER`, `APPEAL_DOCUMENT`, `FINAL_REPORT`, `COMPLETION_CERTIFICATE`, `OTHER` |
 | application_id | BIGINT | yes | FK → `applications_application` (PROTECT) |
 | placement_id | BIGINT | yes | FK → `placements_placement` (PROTECT) |
-| change_request_id | BIGINT | yes | FK → `placements_placementchangerequest` (PROTECT); column added with the change-request workflow in Milestone 7 |
+| change_request_id | BIGINT | yes | FK → `placements_placementchangerequest` (PROTECT), indexed; set only for `APPEAL_DOCUMENT` |
 | original_filename | VARCHAR(255) | no | Sanitized basename only, for display/`Content-Disposition` |
 | file | VARCHAR(255) | no | Randomized path `documents/<YYYY>/<MM>/<uuid>.<ext>` under private media root (never exposed as static URL) |
 | content_type | VARCHAR(100) | no | Validated MIME type |
@@ -349,8 +358,8 @@ Earlier report PDFs remain in `documents_document` with `superseded_at`/`superse
 | superseded_by_id | BIGINT | yes | Self FK → `documents_document` (SET_NULL) |
 | created_at | TIMESTAMPTZ | no | |
 
-CHECK constraints (database-enforced in Milestone 4): `doc_request_letter_owner` — `REQUEST_LETTER` requires `application_id`, `placement_id IS NULL` and `is_generated = TRUE`; `doc_acceptance_owner` — `ACCEPTANCE_LETTER` requires `application_id` and `placement_id IS NULL`; `doc_placement_owner` — `FINAL_REPORT` / `COMPLETION_CERTIFICATE` require `placement_id`; `document_type_valid` — `document_type IN ('REQUEST_LETTER','ACCEPTANCE_LETTER','APPEAL_DOCUMENT','FINAL_REPORT','COMPLETION_CERTIFICATE','OTHER')`. `APPEAL_DOCUMENT` requires `change_request_id` when that column and workflow arrive in Milestone 7 (service-enforced until then).
-Indexes: `document_type`, `created_at`, FK indexes on `application_id`, `placement_id`; the partial current-document lookup (superseded_at IS NULL) is filtered in selectors.
+CHECK constraints: `doc_request_letter_owner` — `REQUEST_LETTER` requires `application_id`, `placement_id IS NULL` and `is_generated = TRUE`; `doc_acceptance_owner` — `ACCEPTANCE_LETTER` requires `application_id` and `placement_id IS NULL`; `doc_placement_owner` — `FINAL_REPORT` / `COMPLETION_CERTIFICATE` require `placement_id`; `doc_appeal_owner` (Milestone 7) — `APPEAL_DOCUMENT` requires `change_request_id` with `application_id IS NULL` and `placement_id IS NULL`; `document_type_valid` — `document_type IN ('REQUEST_LETTER','ACCEPTANCE_LETTER','APPEAL_DOCUMENT','FINAL_REPORT','COMPLETION_CERTIFICATE','OTHER')`.
+Indexes: `document_type`, `created_at`, FK indexes on `application_id`, `placement_id`, `change_request_id`; the partial current-document lookup (superseded_at IS NULL) is filtered in selectors.
 Supersession: when a newer `REQUEST_LETTER` is generated or a newer `ACCEPTANCE_LETTER` is uploaded for the same application, the previous current row is kept with `superseded_at` and `superseded_by_id` pointing at the replacement; files are never overwritten on disk.
 
 ### `documents_completioncertificate`
@@ -363,6 +372,8 @@ Supersession: when a newer `REQUEST_LETTER` is generated or a newer `ACCEPTANCE_
 | issued_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
 | issued_at | TIMESTAMPTZ | no | Generated when grade finalized |
 | created_at / updated_at | TIMESTAMPTZ | no | |
+
+Ordering: `-issued_at, -id`. The `placement_id` UNIQUE constraint enforces one certificate per placement; `certificate_number` is globally UNIQUE. Rows are created only inside grade finalization and are immutable (admin is read-only; no update/delete API). Generated PDF bytes are stored as a `Document(COMPLETION_CERTIFICATE, placement, is_generated=True)` under the private media root with SHA-256.
 
 ## 12. `grading`
 
@@ -380,6 +391,8 @@ Supersession: when a newer `REQUEST_LETTER` is generated or a newer `ACCEPTANCE_
 | finalized_by_id | BIGINT | yes | FK → `accounts_user` (SET_NULL) |
 | finalized_at | TIMESTAMPTZ | yes | |
 | updated_at | TIMESTAMPTZ | no | |
+
+Ordering: `-updated_at, -placement_id`. CHECK constraints: `final_grade_status_valid` (`status IN ('PROVISIONAL','PROPOSED','FINALIZED')`), `final_grade_letter_nonempty` (`letter_grade > ''`), `final_grade_numeric_score_range` (`numeric_score IS NULL OR (numeric_score >= 0 AND numeric_score <= 100)`), and `final_grade_state_valid` (`PROVISIONAL` ⇒ non-empty `provisional_reason`, no finalizer; `PROPOSED` ⇒ no finalizer; `FINALIZED` ⇒ `finalized_by` and `finalized_at` non-null). Finalized rows are immutable in Milestone 7.
 
 ## 13. `notifications`
 
