@@ -15,6 +15,7 @@ def documents_queryset():
         "uploaded_by",
         "application",
         "placement",
+        "change_request",
     )
 
 
@@ -38,11 +39,17 @@ def documents_visible_to(actor):
         return queryset.filter(
             Q(application__student__program__department_id=department_id)
             | Q(placement__application__student__program__department_id=department_id)
+            | Q(
+                change_request__placement__application__student__program__department_id=(
+                    department_id
+                )
+            )
         )
     if role == User.Role.STUDENT:
         return queryset.filter(
             Q(application__student__user_id=actor.pk)
             | Q(placement__application__student__user_id=actor.pk)
+            | Q(change_request__placement__application__student__user_id=actor.pk)
         )
     if role == User.Role.ADVISOR:
         advisor = get_profile(actor, "advisor_profile")
@@ -52,6 +59,9 @@ def documents_visible_to(actor):
             Q(placement__advisor_assignments__advisor_id=advisor.pk)
             | Q(
                 application__placement__advisor_assignments__advisor_id=advisor.pk
+            )
+            | Q(
+                change_request__placement__advisor_assignments__advisor_id=advisor.pk
             )
         ).distinct()
     if role == User.Role.SUPERVISOR:

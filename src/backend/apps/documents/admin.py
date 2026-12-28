@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Document
+from .models import CompletionCertificate, Document
 
 
 @admin.register(Document)
@@ -11,6 +11,7 @@ class DocumentAdmin(admin.ModelAdmin):
         "original_filename",
         "application",
         "placement",
+        "change_request",
         "is_generated",
         "is_late",
         "superseded_at",
@@ -18,22 +19,31 @@ class DocumentAdmin(admin.ModelAdmin):
     )
     list_filter = ("document_type", "is_generated", "is_late")
     search_fields = ("original_filename", "sha256")
-    readonly_fields = (
-        "document_type",
-        "application",
+    readonly_fields = tuple(field.name for field in Document._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(CompletionCertificate)
+class CompletionCertificateAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "certificate_number",
         "placement",
-        "original_filename",
-        "file",
-        "content_type",
-        "size_bytes",
-        "sha256",
-        "is_generated",
-        "is_late",
-        "uploaded_by",
-        "superseded_at",
-        "superseded_by",
-        "created_at",
+        "document",
+        "issued_by",
+        "issued_at",
     )
+    search_fields = (
+        "certificate_number",
+        "placement__application__student__student_number",
+        "placement__application__student__user__full_name",
+    )
+    readonly_fields = tuple(field.name for field in CompletionCertificate._meta.fields)
 
     def has_add_permission(self, request):
         return False

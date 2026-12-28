@@ -14,9 +14,11 @@ from apps.accounts.urls import auth_urlpatterns, user_urlpatterns
 from apps.applications.urls import application_urlpatterns
 from apps.common.views import spa_index
 from apps.companies.urls import company_urlpatterns
+from apps.defenses.urls import defense_urlpatterns
 from apps.departments.urls import department_urlpatterns
 from apps.documents.urls import document_urlpatterns
 from apps.evaluations.urls import evaluation_urlpatterns
+from apps.grading.urls import grading_urlpatterns
 from apps.logbooks.urls import logbook_urlpatterns
 from apps.notifications.urls import notification_urlpatterns
 from apps.opportunities.urls import position_urlpatterns
@@ -40,6 +42,8 @@ urlpatterns = [
     path("api/", include(logbook_urlpatterns)),
     path("api/", include(evaluation_urlpatterns)),
     path("api/", include(report_urlpatterns)),
+    path("api/", include(defense_urlpatterns)),
+    path("api/", include(grading_urlpatterns)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
