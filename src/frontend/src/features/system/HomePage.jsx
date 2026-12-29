@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { fetchHealth } from '../../services/api.js'
 
@@ -52,9 +53,14 @@ export default function HomePage() {
           supervisors, and the University–Industry Linkage office to manage internships from
           eligibility through completion.
         </p>
+        <div className="d-flex flex-wrap gap-2 mb-3">
+          <Link to="/login" className="btn btn-primary">
+            Sign in to workspace
+          </Link>
+        </div>
         <div className="alert alert-light border mb-0" role="note">
-          <strong>Foundation release.</strong> The application shell and API are online. Sign-in
-          and role workspaces will be enabled in the next milestone.
+          <strong>Session-secured portal.</strong> Accounts are provisioned by your department
+          coordinator or UIL office. First-time logins must replace their temporary password.
         </div>
       </div>
 
@@ -73,7 +79,7 @@ export default function HomePage() {
               <dt className="col-5 text-secondary fw-normal">API version</dt>
               <dd className="col-7 mb-2">{version || '—'}</dd>
               <dt className="col-5 text-secondary fw-normal">Authentication</dt>
-              <dd className="col-7 mb-2">Session + CSRF (planned M2)</dd>
+              <dd className="col-7 mb-2">Session + CSRF (HTTP-only cookie)</dd>
             </dl>
             <button
               type="button"
