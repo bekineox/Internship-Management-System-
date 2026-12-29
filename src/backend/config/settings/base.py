@@ -66,6 +66,8 @@ LOCAL_APPS = [
     "apps.logbooks",
     "apps.evaluations",
     "apps.reports",
+    "apps.defenses",
+    "apps.grading",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -216,6 +218,15 @@ SPECTACULAR_SETTINGS = {
         "AttendanceStatusEnum": "apps.logbooks.models.Attendance.Status",
         "SupervisorEvaluationStatusEnum": (
             "apps.evaluations.models.SupervisorEvaluation.Status"
+        ),
+        "DefenseStatusEnum": "apps.defenses.models.Defense.Status",
+        "DefenseOutcomeEnum": "apps.defenses.models.Defense.Outcome",
+        "FinalGradeStatusEnum": "apps.grading.models.FinalGrade.Status",
+        "PlacementChangeRequestStatusEnum": (
+            "apps.placements.models.PlacementChangeRequest.Status"
+        ),
+        "PlacementChangeRequestDecisionEnum": (
+            "apps.placements.models.PlacementChangeRequest.Decision"
         ),
     },
 }

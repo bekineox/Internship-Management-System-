@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AdvisorAssignment, Placement
+from .models import AdvisorAssignment, Placement, PlacementChangeRequest
 
 
 @admin.register(Placement)
@@ -50,6 +50,35 @@ class AdvisorAssignmentAdmin(admin.ModelAdmin):
         "advisor__user__full_name",
     )
     readonly_fields = tuple(field.name for field in AdvisorAssignment._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(PlacementChangeRequest)
+class PlacementChangeRequestAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "placement",
+        "requested_position",
+        "status",
+        "coordinator_decision",
+        "uil_decision",
+        "created_at",
+    )
+    list_filter = ("status", "coordinator_decision", "uil_decision")
+    search_fields = (
+        "placement__application__student__student_number",
+        "placement__application__student__user__full_name",
+        "requested_position__title",
+        "requested_position__company__name",
+    )
+    readonly_fields = tuple(
+        field.name for field in PlacementChangeRequest._meta.fields
+    )
 
     def has_add_permission(self, request):
         return False

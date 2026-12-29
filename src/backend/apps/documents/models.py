@@ -7,6 +7,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from apps.common.models import TimeStampedModel
+
 
 def document_upload_path(instance, filename):
     """Store files under a randomized private path (never the client-supplied name)."""
@@ -39,6 +41,13 @@ class Document(models.Model):
     )
     placement = models.ForeignKey(
         "placements.Placement",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="documents",
+    )
+    change_request = models.ForeignKey(
+        "placements.PlacementChangeRequest",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -107,6 +116,18 @@ class Document(models.Model):
                 name="doc_placement_owner",
             ),
             models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        document_type="APPEAL_DOCUMENT",
+                        change_request__isnull=False,
+                        application__isnull=True,
+                        placement__isnull=True,
+                    )
+                    | ~models.Q(document_type="APPEAL_DOCUMENT")
+                ),
+                name="doc_appeal_owner",
+            ),
+            models.CheckConstraint(
                 condition=models.Q(
                     document_type__in=[
                         "REQUEST_LETTER",
@@ -123,3 +144,33 @@ class Document(models.Model):
 
     def __str__(self):
         return f"{self.get_document_type_display()} — {self.original_filename}"
+
+
+class CompletionCertificate(TimeStampedModel):
+    """Issued once per completed placement (FR-20, A-14, A-44)."""
+
+    placement = models.OneToOneField(
+        "placements.Placement",
+        on_delete=models.PROTECT,
+        related_name="completion_certificate",
+    )
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.PROTECT,
+        related_name="completion_certificate_records",
+    )
+    certificate_number = models.CharField(max_length=50, unique=True)
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="issued_certificates",
+    )
+    issued_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-issued_at", "-id"]
+
+    def __str__(self):
+        return f"{self.certificate_number} — placement {self.placement_id}"
