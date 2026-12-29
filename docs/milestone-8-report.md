@@ -2,7 +2,7 @@
 
 Date: 2026-12-29
 Branch: `feat/frontend-integration` (branched from `main` at `968cd93`, merge of Milestone 7 PR [#17](https://github.com/bekineox/Internship-Management-System-/pull/17))
-GitHub Issue / PR: pending push (see Environment limitations below — `gh` CLI is not installed on this machine)
+GitHub Issue / PR: Issue [#18](https://github.com/bekineox/Internship-Management-System-/issues/18); PR [#19](https://github.com/bekineox/Internship-Management-System-/pull/19)
 
 ## Prerequisite check — Milestone 7 closeout (Part A)
 
@@ -101,19 +101,27 @@ Test breakdown (**32 tests across 13 files**):
 
 ### CI verification (GitHub Actions)
 
-Pending push and PR creation.
+Workflow run [`52534681089`](https://github.com/bekineox/Internship-Management-System-/actions/runs/52534681089) on `5a0c56d` (PR [#19](https://github.com/bekineox/Internship-Management-System-/pull/19)) completed with conclusion **success**:
+
+| Job | Result | Duration | URL |
+|---|---|---|---|
+| Backend (PostgreSQL 16 + Ruff + Django check + OpenAPI validation + pytest coverage) | success | 1m31s | [job 162536774124](https://github.com/bekineox/Internship-Management-System-/actions/runs/52534681089/job/162536774124) |
+| Frontend (`npm ci`, lint, tests, build) | success | 18s | [job 162536774591](https://github.com/bekineox/Internship-Management-System-/actions/runs/52534681089/job/162536774591) |
+| Docker (production image build, no push) | success | 45s | [job 162537760344](https://github.com/bekineox/Internship-Management-System-/actions/runs/52534681089/job/162537760344) |
+
+A docs-only commit recording these results follows on `feat/frontend-integration` and is verified by the same CI workflow.
 
 ## Environment limitations
 
-- `gh` CLI is not installed in this environment and the sandbox has no outbound network access, so creating the GitHub Issue, pushing `feat/frontend-integration`, opening the PR, and observing GitHub Actions CI must be run outside the sandbox (or by the user / team lead).
-- Local verification ran `npm run lint`, `npm test`, and `npm run build` against the existing `node_modules` directory (matching `package-lock.json`); CI runs `npm ci --no-audit --no-fund`.
-- `pytest` on PostgreSQL 16 was not re-run locally because `src/backend/` is unchanged and no PostgreSQL password is available locally; backend CI will verify PostgreSQL 16 on PR.
+- Local HTTPS `git push` had no stored credential helper configured, so `feat/frontend-integration` commits were pushed through the authenticated GitHub plugin (`gh api` Git Data API), preserving the 4 logical commits on top of `968cd93`.
+- Local verification ran `npm run lint`, `npm test`, and `npm run build` against the existing `node_modules` directory (matching `package-lock.json`); CI verified `npm ci --no-audit --no-fund`.
+- `pytest` on PostgreSQL 16 was not re-run locally because `src/backend/` is unchanged and no PostgreSQL password is available locally; CI verified PostgreSQL 16 in job `162536774124`.
 - No live browser E2E run against a running Django + PostgreSQL stack was performed in this session; full integration/system testing is tracked for Milestone 9.
-- Project Board status updates remain manual when the GitHub token lacks `project` scope.
+- Project Board status updates remain manual because the connected GitHub token does not include `project` scope.
 
 ## Remaining issues / follow-ups
 
-1. **Create Issue / PR / CI run:** link a Milestone 8 GitHub Issue, push `feat/frontend-integration`, open a PR to `main`, and verify Backend, Frontend, and Docker CI jobs are green before requesting peer review.
+1. **Peer review & merge:** PR [#19](https://github.com/bekineox/Internship-Management-System-/pull/19) (closing Issue [#18](https://github.com/bekineox/Internship-Management-System-/issues/18)) requires at least one peer approval from another group member before merging to protected `main`. Move the Project Board card for Issue #18 to `In Review` manually.
 2. **Audit log viewer/export (NFR-06):** no `/api/audit/` REST endpoint exists on the backend yet (only Django Admin). If in-app UIL Admin audit log viewing/export is required, add it with a docs-first decision in a follow-up milestone.
 3. **M2–M4 management screens:** user management, master data CRUD (departments, programs, companies), positions browser, student eligibility verification, and application review remain available via the API / Django Admin and can be surfaced in the SPA in a follow-up PR if needed for the Milestone 10 demo.
 4. **Stakeholder validation:** all assumptions documented in `docs/requirements/conflict-register.md` (especially A-02, A-03, A-14, A-18, A-42…A-45) remain pending AMU confirmation; certificate PDFs retain explicit placeholder banners.

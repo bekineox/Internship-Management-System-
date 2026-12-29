@@ -13,7 +13,7 @@ Development follows the ten milestones from the project brief, one at a time. A 
 | 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Complete** (verified, see milestone 5 report) |
 | 6 | Supervisor evaluations, advisor feedback, final reports, documents | **Complete** (verified, see milestone 6 report) |
 | 7 | Defense scheduling, final grading, completion certificates | **Complete** (verified, see milestone 7 report) |
-| 8 | Frontend integration, reporting, dashboards | **In review** (local verification complete, see milestone 8 report; PR/CI pending) |
+| 8 | Frontend integration, reporting, dashboards | **In review** (CI green on PR #19, see milestone 8 report; peer review pending) |
 | 9 | Testing, security review, performance validation, documentation | Planned |
 | 10 | Staging deployment, demo preparation, final submission | Planned |
 
@@ -92,7 +92,7 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - Scoped document reads extended so appeal documents are visible only to the roles that can read the linked change request; OpenAPI enum overrides added for defense/final-grade/change-request status and outcome/decision enums; all new endpoints documented with validated schema.
 - Docs-first commit `7abc0b7` recorded assumptions A-42…A-45 and workflow sections 11–13 in `docs/requirements/workflows.md` and `docs/requirements/conflict-register.md`; 30 new backend tests (245 total; 6 defenses, 12 grading, 12 change requests); verification details in `docs/milestone-7-report.md`.
 
-## Milestone 8 — delivered scope (local verification complete; PR/CI pending)
+## Milestone 8 — delivered scope (CI green on PR #19; peer review pending)
 
 - Session/CSRF authentication layer in React (`src/frontend/src/auth/`, `src/services/api.js`, `src/services/authService.js`, `src/services/imsApi.js`): HTTP-only session cookies via `withCredentials`, `csrftoken` → `X-CSRFToken` header echoing on unsafe requests, zero `localStorage` token storage, `password_change_required` 403 interceptor, protected document blob downloads (`GET /api/documents/<id>/download/`), paginated `fetchAllPages` helper, and field-keyed DRF error parsing.
 - Auth screens and role-aware shell: `LoginPage` (`/login`), forced/voluntary `ChangePasswordPage` (`/change-password`), `ProtectedRoute` + `RoleRoute` UX guards (backend remains authoritative), `PublicLayout` (with sign-in/workspace links), and responsive `AppLayout` sidebar/topbar (mobile toggle without Bootstrap JS) displaying role-scoped links and live unread notification badge.
