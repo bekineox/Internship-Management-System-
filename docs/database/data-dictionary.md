@@ -1,8 +1,8 @@
 # Data Dictionary — AMU Internship Management System
 
-> Logical schema for Milestone 1, implemented through Milestone 7. Physical table/column names follow Django conventions: `<app>_<model>` and snake_case columns. Every table includes `id BIGSERIAL PRIMARY KEY` unless noted, and `created_at`/`updated_at` `TIMESTAMPTZ` where listed. All timestamps are stored in UTC (Gregorian) and displayed in `Africa/Addis_Ababa`. Enumerations are stored as `VARCHAR` with `CHECK` constraints.
+> Logical schema for Milestone 1, implemented through Milestone 8 (Milestone 8 added no schema changes). Physical table/column names follow Django conventions: `<app>_<model>` and snake_case columns. Every table includes `id BIGSERIAL PRIMARY KEY` unless noted, and `created_at`/`updated_at` `TIMESTAMPTZ` where listed. All timestamps are stored in UTC (Gregorian) and displayed in `Africa/Addis_Ababa`. Enumerations are stored as `VARCHAR` with `CHECK` constraints.
 
-Milestone 7 added `defenses_defense` (`defenses.0001_initial`), `grading_finalgrade` (`grading.0001_initial`), `documents_completioncertificate` (`documents.0002_completioncertificate`, with `placement`/`document`/`issued_by` added in `documents.0003_document_change_request_document_doc_appeal_owner_and_more`), `placements_placementchangerequest` (`placements.0003_placementchangerequest`), and `documents_document.change_request` plus the `doc_appeal_owner` constraint (`documents.0003_document_change_request_document_doc_appeal_owner_and_more`).
+Milestone 7 added `defenses_defense` (`defenses.0001_initial`), `grading_finalgrade` (`grading.0001_initial`), `documents_completioncertificate` (`documents.0002_completioncertificate`, with `placement`/`document`/`issued_by` added in `documents.0003_document_change_request_document_doc_appeal_owner_and_more`), `placements_placementchangerequest` (`placements.0003_placementchangerequest`), and `documents_document.change_request` plus the `doc_appeal_owner` constraint (`documents.0003_document_change_request_document_doc_appeal_owner_and_more`). Milestone 8 added no migrations or model changes.
 
 ## 1. `accounts`
 
