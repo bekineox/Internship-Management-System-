@@ -73,18 +73,29 @@ Each app only creates files it needs (`models.py`, `serializers.py`, `views.py`,
 
 ```
 src/frontend/src/
-  app/          # App root, router, providers
+  app/          # App root (providers) and router.jsx route table
   auth/         # AuthContext/useAuth, AuthProvider, ProtectedRoute/RoleRoute guards
-  components/   # Reusable UI primitives (PageHeader, badges, alerts, pagination, download button)
+  components/   # Shared, domain-agnostic UI (public surface: components/index.js)
+    ui/         # Primitives: PageHeader, StatusBadge, alerts, states, StatCard, download button
+    data/       # Composed shared widgets: Pagination
   layouts/      # PublicLayout and role-aware AppLayout shell
-  features/     # System, auth, dashboard, placements, logbooks, evaluations, reports,
-                # defenses, grading, changeRequests, notifications screens
+  features/     # One folder per backend domain: auth, system, dashboard, placements,
+                # logbooks, evaluations, reports, defenses, grading, changeRequests, notifications
+    dashboard/  # DashboardPage (thin role router), useDashboardData/useDashboardExport hooks,
+                # components/{Student,Advisor,Coordinator,UilAdmin,Supervisor}Dashboard + shared parts
   services/     # Axios client/CSRF handling, authService, imsApi API modules
   hooks/        # Shared hooks (usePlacementOptions)
   utils/        # Role/status constants, date formatting, safe CSV export/link routing
   styles/       # Design tokens and global styles
-  test/         # Vitest/RTL setup and shared test utilities
+  test/         # Vitest/RTL setup and shared test utilities only (feature tests live beside pages)
 ```
+
+**Frontend conventions:**
+
+- Imports flow one way: `app → features → shared` (`components/`, `services/`, `hooks/`, `utils/`, `auth/`). A feature must never import another feature's internals; shared code is promoted to a shared layer and imported through `components/index.js`.
+- Role divergence follows three patterns: a thin role router (`DashboardPage` → one dashboard component per role), a shared page plus role-specific action panels (`PlacementsPage` + `CoordinatorPlacementActions`/`UilEndorseAction`), or a standalone page when a role's screen is genuinely unique (`SupervisorLogSummaryPage`). Pages do not branch on role inline.
+- All HTTP access goes through `services/`; feature hooks (`useDashboardData`, `useDashboardExport`) own loading, error, and refresh state so pages and components stay declarative.
+- Component tests are colocated as `*.test.jsx` next to the feature they cover; `test/` holds only the shared setup and `testUtils.jsx`.
 
 **Frontend integration (Milestone 8):**
 
