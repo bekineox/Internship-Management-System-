@@ -97,6 +97,6 @@ This register records every place where the source documents or the master brief
 | NFR-03 input validation / XSS / ORM | serializers, validators, frontend | all |
 | NFR-04 mobile usability / low bandwidth | frontend design system | 1, 8 |
 | NFR-05 availability | Render/deployment, health check | 10 |
-| NFR-06 audit log + export | audit | 2, all writes; export M8 |
+| NFR-06 audit log + export | audit | 2, all writes; audit-log viewer/export API pending |
 | NFR-07 usability | frontend | 8 |
 | NFR-08 HTTPS, protected uploads, backups | config, documents, README | 1, 6, 10 |

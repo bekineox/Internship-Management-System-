@@ -174,4 +174,4 @@ Grade value rules (service and serializer): `letter_grade` is trimmed and must b
 
 ## 14. Later workflows (to be completed with their milestones)
 
-Milestones 8–9 cover frontend screens for Milestones 5–7, reporting/audit export and final performance/security validation; no additional backend business state transitions are scheduled before those milestones. Until a workflow is implemented, its tables/models are not created, so no half-enforced transitions can occur.
+Milestone 8 implemented the React frontend screens for Milestones 5–7, role dashboards and CSV exports without adding backend business state transitions. Milestone 9 covers system/end-to-end testing, security review, performance validation and documentation; no additional backend business state transitions are currently scheduled. Until a workflow is implemented, its tables/models are not created, so no half-enforced transitions can occur.

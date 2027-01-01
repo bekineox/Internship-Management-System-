@@ -13,7 +13,7 @@ Development follows the ten milestones from the project brief, one at a time. A 
 | 5 | Advisor assignment, logbooks, attendance, absence monitoring, notifications | **Complete** (verified, see milestone 5 report) |
 | 6 | Supervisor evaluations, advisor feedback, final reports, documents | **Complete** (verified, see milestone 6 report) |
 | 7 | Defense scheduling, final grading, completion certificates | **Complete** (verified, see milestone 7 report) |
-| 8 | Frontend integration, reporting, dashboards | **In review** (CI green on PR #19, see milestone 8 report; peer review pending) |
+| 8 | Frontend integration, reporting, dashboards | **Complete** (verified, PR #19 merged at `df66ca6`, see milestone 8 report) |
 | 9 | Testing, security review, performance validation, documentation | Planned |
 | 10 | Staging deployment, demo preparation, final submission | Planned |
 
@@ -92,7 +92,7 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - Scoped document reads extended so appeal documents are visible only to the roles that can read the linked change request; OpenAPI enum overrides added for defense/final-grade/change-request status and outcome/decision enums; all new endpoints documented with validated schema.
 - Docs-first commit `7abc0b7` recorded assumptions A-42…A-45 and workflow sections 11–13 in `docs/requirements/workflows.md` and `docs/requirements/conflict-register.md`; 30 new backend tests (245 total; 6 defenses, 12 grading, 12 change requests); verification details in `docs/milestone-7-report.md`.
 
-## Milestone 8 — delivered scope (CI green on PR #19; peer review pending)
+## Milestone 8 — delivered scope (verified)
 
 - Session/CSRF authentication layer in React (`src/frontend/src/auth/`, `src/services/api.js`, `src/services/authService.js`, `src/services/imsApi.js`): HTTP-only session cookies via `withCredentials`, `csrftoken` → `X-CSRFToken` header echoing on unsafe requests, zero `localStorage` token storage, `password_change_required` 403 interceptor, protected document blob downloads (`GET /api/documents/<id>/download/`), paginated `fetchAllPages` helper, and field-keyed DRF error parsing.
 - Auth screens and role-aware shell: `LoginPage` (`/login`), forced/voluntary `ChangePasswordPage` (`/change-password`), `ProtectedRoute` + `RoleRoute` UX guards (backend remains authoritative), `PublicLayout` (with sign-in/workspace links), and responsive `AppLayout` sidebar/topbar (mobile toggle without Bootstrap JS) displaying role-scoped links and live unread notification badge.
@@ -106,3 +106,4 @@ Development follows the ten milestones from the project brief, one at a time. A 
 - Company change requests (`ChangeRequestsPage` `/change-requests`): student multipart submission with appeal document (PDF/JPG/PNG) filtering out same-company/full/inactive targets, student withdrawal for open requests, Coordinator decision (`APPROVED → AWAITING_UIL` / `REJECTED` with required note), UIL Admin final decision, decision timeline, and protected appeal document download.
 - Notifications inbox (`NotificationsPage` `/notifications`): category/read filters across all 11 backend categories, mark-one/mark-all read updating the live badge, and open-redirect-safe link routing for `DEFENSE`, `GRADE`, `CERTIFICATE`, `PLACEMENT`, and other categories.
 - Tests and verification: 12 new/updated Vitest + React Testing Library test files (13 files, 32 tests passing), ESLint 0 errors/warnings (React 19 `set-state-in-effect` compliant), Vite production build clean; backend unchanged (`ruff`, `check`, `makemigrations --check --dry-run`, `spectacular --validate` clean). Details in `docs/milestone-8-report.md`.
+- Merge and CI: PR [#19](https://github.com/bekineox/Internship-Management-System-/pull/19) merged into `main` at `df66ca6` on 2026-12-29 (closing Issue [#18](https://github.com/bekineox/Internship-Management-System-/issues/18)); `main` CI run [`52544752261`](https://github.com/bekineox/Internship-Management-System-/actions/runs/52544752261) passed the Backend (PostgreSQL 16), Frontend and Docker jobs.

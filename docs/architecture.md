@@ -1,6 +1,6 @@
 # System Architecture — AMU Internship Management System
 
-> Status: **Milestone 1 baseline, extended through Milestone 7**. This document records the confirmed stack and architectural decisions. It is extended as each module is implemented (documents/downloads in Milestone 4; advisor assignment, logbooks, attendance, absence monitoring and mid-term check-ins in Milestone 5; evaluation criteria, supervisor evaluations, final reports, late acknowledgement and missing-evaluation alerts in Milestone 6; defense scheduling/outcome, final grading, placement completion/certificates and company change requests in Milestone 7; see `docs/milestone-4-report.md` through `docs/milestone-7-report.md`).
+> Status: **Milestone 1 baseline, extended through Milestone 8**. This document records the confirmed stack and architectural decisions. It is extended as each module is implemented (documents/downloads in Milestone 4; advisor assignment, logbooks, attendance, absence monitoring and mid-term check-ins in Milestone 5; evaluation criteria, supervisor evaluations, final reports, late acknowledgement and missing-evaluation alerts in Milestone 6; defense scheduling/outcome, final grading, placement completion/certificates and company change requests in Milestone 7; React session/CSRF auth integration, role-aware shell, dashboards/reporting and M5–M7 workflow screens in Milestone 8; see `docs/milestone-4-report.md` through `docs/milestone-8-report.md`).
 
 ## 1. Confirmed technology stack
 
@@ -74,17 +74,25 @@ Each app only creates files it needs (`models.py`, `serializers.py`, `views.py`,
 ```
 src/frontend/src/
   app/          # App root, router, providers
-  assets/
-  components/   # Reusable UI primitives (buttons, alerts, empty states, pagination)
-  layouts/      # Role-aware application shells
-  features/     # auth, opportunities, applications, placements, logbooks, ...
-  services/     # Axios instance, CSRF handling, API modules
-  hooks/        # Shared hooks (useAuth, useApi, ...)
-  utils/        # Formatting, date helpers
+  auth/         # AuthContext/useAuth, AuthProvider, ProtectedRoute/RoleRoute guards
+  components/   # Reusable UI primitives (PageHeader, badges, alerts, pagination, download button)
+  layouts/      # PublicLayout and role-aware AppLayout shell
+  features/     # System, auth, dashboard, placements, logbooks, evaluations, reports,
+                # defenses, grading, changeRequests, notifications screens
+  services/     # Axios client/CSRF handling, authService, imsApi API modules
+  hooks/        # Shared hooks (usePlacementOptions)
+  utils/        # Role/status constants, date formatting, safe CSV export/link routing
   styles/       # Design tokens and global styles
+  test/         # Vitest/RTL setup and shared test utilities
 ```
 
-Frontend route guards improve UX only; they are never treated as a security boundary.
+**Frontend integration (Milestone 8):**
+
+- `services/api.js` is the single Axios client (`withCredentials: true`, `csrftoken` → `X-CSRFToken` on unsafe methods), with a `password_change_required` 403 interceptor, DRF field-error unpackers, `fetchAllPages`, and authenticated blob downloads from `GET /api/documents/<id>/download/`.
+- `AuthProvider` holds the session user and unread notification count in memory only; no credentials or tokens are stored in `localStorage` or `sessionStorage`.
+- `ProtectedRoute` redirects anonymous users to `/login` and temporary-password users to `/change-password`; `RoleRoute` renders a permission-denied state for unauthorized roles. Route guards improve UX only; the backend remains the security boundary.
+- `AppLayout` provides role-scoped navigation and a live unread badge; dashboards load role-specific counts with `Promise.allSettled` and provide formula-injection-safe CSV exports for Coordinator/UIL Admin placements and grades.
+- All Milestone 5–7 workflows are surfaced in the SPA: placements/advisor assignment, logbooks/attendance/supervisor log summary, evaluations/criteria, final reports/late acknowledgement, defenses, final grades/certificates, company change requests, and notifications. Milestone 8 added no backend schema or API changes.
 
 ## 3. Authentication and session design
 
@@ -169,12 +177,13 @@ project-root/
 ├── docs/
 │   ├── architecture.md
 │   ├── roadmap.md
+│   ├── milestone-1-report.md … milestone-8-report.md
 │   ├── requirements/
 │   └── database/
 ├── src/
 │   ├── backend/
 │   └── frontend/
-├── tests/                  # system / end-to-end tests (added from Milestone 8–9)
+├── tests/                  # system / end-to-end tests (planned for Milestone 9)
 ├── .env.example
 ├── .gitignore
 ├── Dockerfile
