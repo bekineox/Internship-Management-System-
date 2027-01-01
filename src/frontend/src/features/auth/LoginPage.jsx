@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../../auth/useAuth.js'
-import { ErrorAlert } from '../../components/UiPrimitives.jsx'
+import { ErrorAlert } from '../../components/index.js'
 import { getApiErrorMessage } from '../../services/api.js'
 
 export default function LoginPage() {

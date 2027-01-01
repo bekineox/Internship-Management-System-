@@ -10,7 +10,7 @@ import {
   PageHeader,
   StatusBadge,
   SuccessAlert,
-} from '../../components/UiPrimitives.jsx'
+} from '../../components/index.js'
 import { fetchAllPages, getApiErrorMessage, getFieldErrors } from '../../services/api.js'
 import {
   assignAdvisor,

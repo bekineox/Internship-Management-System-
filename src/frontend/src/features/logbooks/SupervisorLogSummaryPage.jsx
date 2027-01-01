@@ -8,7 +8,7 @@ import {
   PageHeader,
   Pagination,
   StatusBadge,
-} from '../../components/UiPrimitives.jsx'
+} from '../../components/index.js'
 import { getApiErrorMessage } from '../../services/api.js'
 import { getSupervisorLogSummary } from '../../services/imsApi.js'
 import { formatDate, formatDecimal } from '../../utils/format.js'
