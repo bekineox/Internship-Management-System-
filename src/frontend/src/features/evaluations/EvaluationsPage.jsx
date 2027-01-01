@@ -11,7 +11,7 @@ import {
   Pagination,
   StatusBadge,
   SuccessAlert,
-} from '../../components/UiPrimitives.jsx'
+} from '../../components/index.js'
 import { usePlacementOptions } from '../../hooks/usePlacementOptions.js'
 import { fetchAllPages, getApiErrorMessage, getFieldErrors } from '../../services/api.js'
 import {

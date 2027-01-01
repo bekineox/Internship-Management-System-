@@ -1,6 +1,6 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 
-import { LoadingState } from '../components/UiPrimitives.jsx'
+import { LoadingState } from '../components/index.js'
 import { useAuth } from './useAuth.js'
 
 export function ProtectedRoute({ allowPasswordChange = false }) {

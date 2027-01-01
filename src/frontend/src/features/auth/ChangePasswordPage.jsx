@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../../auth/useAuth.js'
-import { ErrorAlert, FieldError, PageHeader, SuccessAlert } from '../../components/UiPrimitives.jsx'
+import { ErrorAlert, FieldError, PageHeader, SuccessAlert } from '../../components/index.js'
 import { getApiErrorMessage, getFieldErrors } from '../../services/api.js'
 
 export default function ChangePasswordPage() {

@@ -10,7 +10,7 @@ import {
   Pagination,
   StatusBadge,
   SuccessAlert,
-} from '../../components/UiPrimitives.jsx'
+} from '../../components/index.js'
 import { getApiErrorMessage } from '../../services/api.js'
 import {
   listNotifications,

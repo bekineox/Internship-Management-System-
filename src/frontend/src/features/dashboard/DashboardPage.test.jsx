@@ -102,4 +102,18 @@ describe('DashboardPage', () => {
     expect(downloadCsv).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Exported 1 of 1 placements.')).toBeInTheDocument()
   })
+
+  it('renders the supervisor dashboard with evaluation queues', async () => {
+    const placement = makePlacement()
+    imsApi.listPlacements.mockResolvedValue({ count: 2, results: [placement] })
+    imsApi.listSupervisorEvaluations.mockResolvedValue({ count: 1, results: [] })
+    imsApi.listNotifications.mockResolvedValue({ count: 0, results: [] })
+
+    renderWithAuth(<DashboardPage />, { user: USERS.supervisor, route: '/dashboard' })
+
+    expect(await screen.findByText('Company interns')).toBeInTheDocument()
+    expect(screen.getByText('Draft evaluations')).toBeInTheDocument()
+    expect(screen.getByText('Your scoped placements')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Export placements CSV' })).not.toBeInTheDocument()
+  })
 })
